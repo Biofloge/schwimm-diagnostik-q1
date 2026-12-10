@@ -1,0 +1,2444 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Schwimm-Diagnostik Q1 – Aerobe Schwelle (LT1) & Kurs-Auswertung</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js für Schwellenkurve, Pacing-Profil und Kurs-Vergleichsdiagramm -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- QRCode.js für die Offline-Datenübergabe am Beckenrand -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- HTML5-QRCode für den Kamera-Scanner in der Lehreransicht -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    input, textarea, select {
+      user-select: auto;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 9999px;
+    }
+    /* QR Code Container Styling */
+    #qrcode-container img, #qrcode-container canvas {
+      margin: 0 auto;
+      border-radius: 0.75rem;
+    }
+    @media print {
+      .no-print {
+        display: none !important;
+      }
+      body {
+        background: white !important;
+      }
+      .print-shadow-none {
+        box-shadow: none !important;
+        border: 1px solid #cbd5e1 !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- =======================================================================
+       TOP NAVIGATION BAR (Mode Switcher: Schüler-Test vs. Lehreransicht)
+       ======================================================================= -->
+  <header class="bg-slate-950 text-white shadow-lg sticky top-0 z-30 no-print border-b border-slate-800">
+    <div class="max-w-6xl mx-auto px-3 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 to-teal-500 flex items-center justify-center text-slate-950 font-black text-base shadow-inner shrink-0">
+          LT1
+        </div>
+        <div>
+          <h1 class="font-extrabold text-sm sm:text-base leading-tight tracking-tight">Schwimm-Diagnostik Q1</h1>
+          <p class="text-[11px] text-cyan-400 font-semibold">Aerobe Schwelle • 25m-Bahn</p>
+        </div>
+      </div>
+
+      <!-- Mode Switcher Tabs -->
+      <nav class="flex bg-slate-900 p-1 rounded-2xl border border-slate-800" role="tablist">
+        <button type="button" id="tab-student" onclick="switchMainMode('student')"
+          class="px-3.5 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center gap-2 bg-cyan-500 text-slate-950 shadow">
+          <span>⏱ Schüler-Test</span>
+          <span class="hidden md:inline font-semibold opacity-80">(Beckenrand)</span>
+        </button>
+        <button type="button" id="tab-teacher" onclick="switchMainMode('teacher')"
+          class="px-3.5 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center gap-2 text-slate-300 hover:text-white">
+          <span>📊 Lehreransicht</span>
+          <span id="teacher-count-badge" class="px-2 py-0.5 rounded-full text-[11px] font-black bg-slate-800 text-cyan-400">0</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Custom Modal (Kein alert/confirm!) -->
+  <div id="modal-overlay" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+      <h3 id="modal-title" class="text-lg font-black text-slate-900 mb-2">Hinweis</h3>
+      <p id="modal-text" class="text-sm text-slate-600 mb-6 leading-relaxed"></p>
+      <div class="flex justify-end gap-3">
+        <button id="modal-cancel" onclick="closeModal()" class="px-4 py-2.5 rounded-xl font-bold text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+          Abbrechen
+        </button>
+        <button id="modal-confirm" class="px-5 py-2.5 rounded-xl font-extrabold text-sm bg-cyan-600 hover:bg-cyan-700 text-white shadow transition">
+          Bestätigen
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-5 py-3.5 rounded-2xl shadow-2xl text-xs sm:text-sm font-bold z-50 hidden items-center gap-2.5 border border-slate-700 max-w-[92vw]">
+    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+    <span id="toast-msg">Aktion ausgeführt</span>
+  </div>
+
+  <!-- =======================================================================
+       MAIN CONTENT AREA
+       ======================================================================= -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-5 py-5 sm:py-7">
+
+    <!-- #####################################################################
+         MODE A: SCHÜLER-TEST (BECKENRAND)
+         ##################################################################### -->
+    <div id="mode-student" class="space-y-6">
+
+      <!-- ===================================================================
+           STEP 1: SETUP SCREEN
+           =================================================================== -->
+      <section id="view-setup" class="space-y-6">
+        <div class="bg-white rounded-3xl p-5 sm:p-8 shadow-sm border border-slate-200">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-100">
+            <div>
+              <span class="inline-block px-3 py-1 rounded-full bg-cyan-50 text-cyan-800 font-extrabold text-xs uppercase tracking-wider mb-2">
+                Schritt 1 • Test-Konfiguration
+              </span>
+              <h2 class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">4-Stufen-Test einrichten</h2>
+              <p class="text-slate-600 text-sm mt-1">
+                Erfassung von 12,5m-Zwischenzeiten, Pulsfrequenz, Borg-Skala & Atemmuster zur Bestimmung der GA1-Schwellen-Pace.
+              </p>
+            </div>
+            <div class="bg-slate-900 text-slate-200 p-4 rounded-2xl text-xs max-w-xs border border-slate-800">
+              <strong class="text-cyan-400 block mb-1">Beckenrand-Tipp:</strong>
+              Positioniere dich auf Höhe der 12,5m-Markierung (Bahnmitte). Tippe bei jeder Passage von 12,5 m und jeder Wende auf den großen Button.
+            </div>
+          </div>
+
+          <!-- Form Inputs -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+            <!-- Names -->
+            <div class="space-y-4">
+              <div>
+                <label for="input-athlete" class="block text-sm font-extrabold text-slate-800 mb-1.5">
+                  Name Athlet/in (Schwimmer/in) <span class="text-rose-500">*</span>
+                </label>
+                <input type="text" id="input-athlete" placeholder="z. B. Leonie M."
+                  class="w-full px-4 py-3.5 rounded-2xl border-2 border-slate-200 focus:border-cyan-500 focus:outline-none text-base font-bold bg-slate-50 focus:bg-white transition" />
+              </div>
+
+              <div>
+                <label for="input-observer" class="block text-sm font-extrabold text-slate-800 mb-1.5">
+                  Name Beobachter/in (Zeitnahme & Coaching)
+                </label>
+                <input type="text" id="input-observer" placeholder="z. B. Jonas K."
+                  class="w-full px-4 py-3.5 rounded-2xl border-2 border-slate-200 focus:border-cyan-500 focus:outline-none text-base font-bold bg-slate-50 focus:bg-white transition" />
+              </div>
+            </div>
+
+            <!-- Distance & Rest Timer -->
+            <div class="space-y-4">
+              <div>
+                <label class="block text-sm font-extrabold text-slate-800 mb-1.5">
+                  Stufendistanz wählen (25m-Bahn)
+                </label>
+                <div class="grid grid-cols-4 gap-2.5" id="distance-selector">
+                  <button type="button" data-dist="50" onclick="selectDistance(50)"
+                    class="dist-btn py-3.5 px-2 rounded-2xl border-2 font-black text-base transition text-center border-slate-200 bg-slate-50 text-slate-700 hover:border-cyan-400">
+                    50 m
+                    <span class="block text-[11px] font-semibold opacity-80">4 Splits</span>
+                  </button>
+                  <button type="button" data-dist="100" onclick="selectDistance(100)"
+                    class="dist-btn py-3.5 px-2 rounded-2xl border-2 font-black text-base transition text-center border-cyan-600 bg-cyan-600 text-white shadow-md">
+                    100 m
+                    <span class="block text-[11px] font-semibold opacity-90">8 Splits</span>
+                  </button>
+                  <button type="button" data-dist="150" onclick="selectDistance(150)"
+                    class="dist-btn py-3.5 px-2 rounded-2xl border-2 font-black text-base transition text-center border-slate-200 bg-slate-50 text-slate-700 hover:border-cyan-400">
+                    150 m
+                    <span class="block text-[11px] font-semibold opacity-80">12 Splits</span>
+                  </button>
+                  <button type="button" data-dist="200" onclick="selectDistance(200)"
+                    class="dist-btn py-3.5 px-2 rounded-2xl border-2 font-black text-base transition text-center border-slate-200 bg-slate-50 text-slate-700 hover:border-cyan-400">
+                    200 m
+                    <span class="block text-[11px] font-semibold opacity-80">16 Splits</span>
+                  </button>
+                </div>
+                <p class="text-xs text-slate-500 mt-1.5">
+                  <strong>50 m:</strong> Basis-Gruppe • <strong>100 m – 200 m:</strong> Fortgeschrittene / Vereinsschwimmer.
+                </p>
+              </div>
+
+              <div>
+                <label for="input-rest" class="block text-sm font-extrabold text-slate-800 mb-1.5">
+                  Pausentimer nach jeder Stufe (Standard: 45 Sek.)
+                </label>
+                <div class="flex items-center gap-3">
+                  <button type="button" onclick="adjustRest(-5)"
+                    class="w-14 h-14 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 font-black text-xl text-slate-800 border border-slate-300 transition flex items-center justify-center">
+                    −5
+                  </button>
+                  <div class="flex-1 relative">
+                    <input type="number" id="input-rest" value="45" min="15" max="300" step="5"
+                      class="w-full h-14 px-4 rounded-2xl border-2 border-slate-200 focus:border-cyan-500 focus:outline-none text-center text-xl font-black tabular-nums bg-slate-50" />
+                    <span class="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-extrabold text-slate-400">SEK.</span>
+                  </div>
+                  <button type="button" onclick="adjustRest(5)"
+                    class="w-14 h-14 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 font-black text-xl text-slate-800 border border-slate-300 transition flex items-center justify-center">
+                    +5
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4-Stage Overview Cards -->
+          <div class="mt-8 pt-6 border-t border-slate-100">
+            <h3 class="text-xs font-extrabold text-slate-500 uppercase tracking-wider mb-3">
+              Belastungsstufen im Überblick (Blind-Pacing ohne Blick auf die Uhr)
+            </h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div class="p-4 rounded-2xl bg-sky-50 border border-sky-200">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="font-black text-sky-950 text-sm">Stufe 1</span>
+                  <span class="px-2 py-0.5 rounded-lg bg-sky-200 text-sky-950 font-extrabold text-xs">Borg 9–10</span>
+                </div>
+                <p class="font-bold text-xs text-sky-900">Sehr locker</p>
+                <p class="text-xs text-sky-700 mt-1">Einschwimmtempo, 3er-/4er-Zug völlig mühelos.</p>
+              </div>
+
+              <div class="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-400">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="font-black text-emerald-950 text-sm">Stufe 2</span>
+                  <span class="px-2 py-0.5 rounded-lg bg-emerald-200 text-emerald-950 font-extrabold text-xs">Borg 11–12</span>
+                </div>
+                <p class="font-bold text-xs text-emerald-900">Kontrolliert (Aerobe Schwelle)</p>
+                <p class="text-xs text-emerald-700 mt-1">Zügig, aber ruhig & rhythmisch (rein aerobe Zellatmung).</p>
+              </div>
+
+              <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="font-black text-amber-950 text-sm">Stufe 3</span>
+                  <span class="px-2 py-0.5 rounded-lg bg-amber-200 text-amber-950 font-extrabold text-xs">Borg 13–14</span>
+                </div>
+                <p class="font-bold text-xs text-amber-900">Fordernd (Übergang)</p>
+                <p class="text-xs text-amber-700 mt-1">Spürbar anstrengender, beginnender CO₂-Atemreiz (2er-Zug).</p>
+              </div>
+
+              <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="font-black text-rose-950 text-sm">Stufe 4</span>
+                  <span class="px-2 py-0.5 rounded-lg bg-rose-200 text-rose-950 font-extrabold text-xs">Borg 15–16</span>
+                </div>
+                <p class="font-bold text-xs text-rose-900">Hart (Anaerobe Schwelle)</p>
+                <p class="text-xs text-rose-700 mt-1">Hoher Atemantrieb, deutliche Laktat-/H⁺-Akkumulation.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Start Action -->
+          <div class="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <label class="flex items-center gap-2.5 text-xs text-slate-600 cursor-pointer">
+              <input type="checkbox" id="chk-sound" checked class="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500" />
+              <span class="font-semibold">Akustisches Piepsignal bei Timer-Ablauf aktivieren</span>
+            </label>
+            <button type="button" onclick="startTestSession()"
+              class="w-full sm:w-auto px-8 py-4 rounded-2xl bg-cyan-600 hover:bg-cyan-700 active:scale-[0.99] text-white font-black text-lg shadow-lg shadow-cyan-600/25 transition flex items-center justify-center gap-3">
+              <span>Stufentest starten</span>
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ===================================================================
+           STEP 2: ACTIVE STAGE WIZARD (Stoppuhr, 12.5m Splits, Timer & Form)
+           =================================================================== -->
+      <section id="view-stage" class="hidden space-y-5">
+
+        <!-- Stage Progress Bar + Abort Button -->
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex items-center justify-between gap-4">
+          <div class="flex-1">
+            <div class="flex items-center justify-between text-xs font-extrabold text-slate-500 mb-2">
+              <span id="stage-athlete-banner" class="text-slate-800">Athlet/in</span>
+              <span id="stage-progress-text">Stufe 1 von 4</span>
+            </div>
+            <div class="grid grid-cols-4 gap-2" id="stage-step-pills">
+              <div class="h-2.5 rounded-full bg-cyan-600"></div>
+              <div class="h-2.5 rounded-full bg-slate-200"></div>
+              <div class="h-2.5 rounded-full bg-slate-200"></div>
+              <div class="h-2.5 rounded-full bg-slate-200"></div>
+            </div>
+          </div>
+          <button type="button" onclick="confirmResetStudentTest()"
+            class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-300 shrink-0 transition">
+            Test abbrechen
+          </button>
+        </div>
+
+        <!-- Stage Target Briefing Card -->
+        <div id="stage-briefing-card" class="rounded-3xl p-5 sm:p-6 border-2 transition-colors bg-sky-50 border-sky-300">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="max-w-2xl">
+              <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                <span id="stage-badge" class="px-3 py-1 rounded-xl font-black text-xs uppercase tracking-wider bg-sky-600 text-white">
+                  Stufe 1 von 4
+                </span>
+                <span id="stage-target-borg-badge" class="px-3 py-1 rounded-xl font-extrabold text-xs bg-white text-slate-900 border border-slate-200 shadow-xs">
+                  Soll-Bereich: Borg 9–10
+                </span>
+              </div>
+              <h2 id="stage-title" class="text-xl sm:text-2xl font-black text-slate-900">
+                Stufe 1: Sehr lockeres Tempo
+              </h2>
+              <p id="stage-instruction" class="text-xs sm:text-sm text-slate-700 mt-1 font-medium leading-relaxed">
+                Ansage an Athlet/in: „Schwimme ganz locker ein – du könntest dich dabei problemlos unterhalten.“
+              </p>
+            </div>
+            <div class="bg-white/95 px-4 py-2.5 rounded-2xl border border-slate-200 text-right shrink-0">
+              <span class="block text-[10px] font-extrabold text-slate-400 uppercase">Stufendistanz</span>
+              <span id="stage-dist-label" class="text-xl font-black text-slate-900 tabular-nums">100 m</span>
+              <span id="stage-splits-total-label" class="block text-[11px] font-bold text-cyan-700">8 × 12,5 m Splits</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- AUTOMATIC REST TIMER BANNER (Appears immediately on finish) -->
+        <div id="rest-timer-panel" class="hidden bg-slate-950 text-white rounded-3xl p-5 sm:p-6 shadow-xl border-2 border-cyan-500">
+          <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+              <div class="w-14 h-14 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-400 shrink-0">
+                <svg class="w-8 h-8 animate-pulse" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+              <div>
+                <span class="text-xs font-extrabold uppercase tracking-wider text-cyan-400">Pausentimer läuft automatisch</span>
+                <h3 class="text-lg sm:text-xl font-black">Jetzt Puls messen & Werte eintragen!</h3>
+                <p class="text-xs text-slate-300 mt-0.5">Sofort 15 Sek. Puls zählen, danach Borg-Wert & Atemrhythmus erfassen.</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 self-stretch sm:self-center justify-between sm:justify-end bg-slate-900 px-5 py-3 rounded-2xl border border-slate-800">
+              <div>
+                <span class="block text-[10px] uppercase font-bold text-slate-400">Restpause</span>
+                <span id="rest-timer-display" class="text-3xl sm:text-4xl font-black tabular-nums text-cyan-400">00:45</span>
+              </div>
+              <button type="button" onclick="resetRestTimer()" title="Pausentimer neu starten"
+                class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition">
+                Reset
+              </button>
+            </div>
+          </div>
+          <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden mt-4">
+            <div id="rest-timer-bar" class="h-full bg-cyan-400 transition-all duration-200" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <!-- PRECISION STOPWATCH & 12.5m SPLITS -->
+        <div id="stopwatch-panel" class="bg-white rounded-3xl p-5 sm:p-7 shadow-sm border border-slate-200">
+          <div class="flex flex-col items-center text-center">
+            <div class="flex items-center gap-2 mb-1">
+              <span id="sw-status-dot" class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+              <span id="sw-status-text" class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                Bereit zum Start
+              </span>
+            </div>
+
+            <!-- Main Digital Clock -->
+            <div id="sw-display" class="text-5xl sm:text-7xl font-black tracking-tight text-slate-900 tabular-nums my-2">
+              00:00.00
+            </div>
+
+            <!-- Live Last Segment & Next Target Pill -->
+            <div class="flex flex-wrap items-center justify-center gap-2 mb-6">
+              <div id="sw-next-target-box" class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-slate-100 text-slate-700 text-xs sm:text-sm font-bold">
+                <span>Nächster Messpunkt:</span>
+                <span id="sw-next-dist" class="text-cyan-700 font-black">12,5 m</span>
+                <span id="sw-split-counter" class="text-slate-400 font-semibold">(Split 1 / 8)</span>
+              </div>
+              <div id="sw-last-seg-badge" class="hidden inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-cyan-50 border border-cyan-200 text-cyan-900 text-xs font-extrabold tabular-nums">
+                Letzter 12,5m-Abschnitt: <span id="sw-last-seg-val">0.00s</span>
+              </div>
+            </div>
+
+            <!-- Giant Touch Button for Wet Hands -->
+            <div class="w-full max-w-2xl grid grid-cols-1 gap-3">
+              <button type="button" id="btn-sw-primary" onclick="handleStopwatchPrimary()"
+                class="w-full py-7 sm:py-8 px-6 rounded-3xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-black text-2xl sm:text-3xl shadow-xl shadow-emerald-600/25 transition flex items-center justify-center gap-3">
+                <svg class="w-8 h-8" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+                <span id="btn-sw-primary-label">START</span>
+              </button>
+
+              <div id="sw-secondary-controls" class="hidden grid-cols-2 gap-3 pt-1">
+                <button type="button" id="btn-undo-split" onclick="undoLastSplit()"
+                  class="py-3.5 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs sm:text-sm border border-slate-300 transition">
+                  ↩ Letzten Split korrigieren
+                </button>
+                <button type="button" onclick="confirmResetStageWatch()"
+                  class="py-3.5 px-4 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs sm:text-sm border border-rose-200 transition">
+                  Stufe neu stoppen
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live 12.5m Splits Grid -->
+          <div class="mt-6 pt-5 border-t border-slate-100">
+            <div class="flex items-center justify-between mb-3">
+              <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                12,5m-Zwischenzeiten & Abschnittszeiten
+              </h4>
+              <span id="sw-pace-live" class="text-xs font-extrabold text-cyan-700 tabular-nums"></span>
+            </div>
+            <div id="splits-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+        </div>
+
+        <!-- POST-STAGE DIAGNOSTIC FORM -->
+        <div id="post-stage-form" class="hidden bg-white rounded-3xl p-5 sm:p-7 shadow-sm border-2 border-cyan-500/50 space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+            <div>
+              <span class="text-xs font-extrabold uppercase tracking-wider text-cyan-700">Nachbereitung Stufe <span id="form-stage-num">1</span></span>
+              <h3 class="text-xl font-black text-slate-900">Puls, Borg-Skala & Atemmuster erfassen</h3>
+            </div>
+            <div class="bg-slate-900 text-white px-4 py-2 rounded-2xl text-right">
+              <span class="block text-[10px] uppercase text-slate-400 font-bold">Endzeit Stufe</span>
+              <span id="form-final-time" class="text-lg font-black tabular-nums text-cyan-400">00:00.00</span>
+            </div>
+          </div>
+
+          <!-- 1. Heart Rate Measurement (15s Timer + Tap-Beat + Direct BPM) -->
+          <div class="bg-slate-50 rounded-2xl p-4 sm:p-5 border border-slate-200 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <span class="w-6 h-6 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center font-black text-xs">♥</span>
+                1. Herzfrequenz direkt nach Zielanschlag
+              </label>
+              <div class="flex rounded-xl bg-slate-200 p-1 text-xs font-bold">
+                <button type="button" id="hr-mode-15s" onclick="setHrMode('15s')"
+                  class="px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs transition">
+                  15-Sek.-Zählung (×4)
+                </button>
+                <button type="button" id="hr-mode-bpm" onclick="setHrMode('bpm')"
+                  class="px-3 py-1.5 rounded-lg text-slate-600 transition">
+                  Direkt BPM
+                </button>
+              </div>
+            </div>
+
+            <!-- 15s Mode -->
+            <div id="hr-input-15s-box" class="grid grid-cols-1 md:grid-cols-3 gap-3 items-stretch">
+              <div class="bg-white p-3.5 rounded-2xl border border-slate-200 flex flex-col justify-between">
+                <label for="input-hr-15s" class="block text-xs font-bold text-slate-600 mb-1.5">
+                  Gezählte Schläge in 15 Sek.:
+                </label>
+                <input type="number" id="input-hr-15s" min="10" max="60" placeholder="z. B. 32" oninput="updateHrFrom15s()"
+                  class="w-full px-4 py-3 rounded-xl border-2 border-slate-300 focus:border-rose-500 focus:outline-none text-xl font-black tabular-nums bg-slate-50" />
+              </div>
+
+              <div class="bg-white p-3.5 rounded-2xl border border-slate-200 flex flex-col justify-between gap-2">
+                <span class="text-xs font-bold text-slate-600">Integrierte 15s-Zählhilfe:</span>
+                <button type="button" id="btn-hr-counter-15s" onclick="start15sPulseHelper()"
+                  class="w-full py-3 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-extrabold text-xs sm:text-sm shadow transition">
+                  ⏱ 15s-Timer starten
+                </button>
+                <button type="button" id="btn-hr-tap-beat" onclick="tapPulseBeat()"
+                  class="w-full py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-extrabold text-xs transition">
+                  💓 Oder im Puls-Takt tippen (<span id="tap-beat-count">0</span>)
+                </button>
+                <span id="hr-15s-helper-status" class="text-[11px] text-center font-bold text-rose-600 hidden">
+                  Jetzt Schläge zählen: 15s...
+                </span>
+              </div>
+
+              <div class="bg-slate-900 text-white p-3.5 rounded-2xl flex flex-col items-center justify-center text-center">
+                <span class="block text-[11px] font-bold text-slate-400 uppercase">Berechneter Puls</span>
+                <span id="hr-calculated-bpm" class="text-3xl font-black text-rose-400 tabular-nums mt-1">— BPM</span>
+                <span class="text-[11px] text-slate-400 mt-0.5">(Schläge × 4)</span>
+              </div>
+            </div>
+
+            <!-- Direct BPM Mode -->
+            <div id="hr-input-bpm-box" class="hidden">
+              <label for="input-hr-bpm" class="block text-xs font-bold text-slate-600 mb-1.5">Herzfrequenz in Schlägen/Min. (BPM):</label>
+              <input type="number" id="input-hr-bpm" min="50" max="230" placeholder="z. B. 136" oninput="updateHrDirect()"
+                class="w-full sm:w-64 px-4 py-3 rounded-xl border-2 border-slate-300 focus:border-rose-500 focus:outline-none text-xl font-black tabular-nums bg-white" />
+            </div>
+          </div>
+
+          <!-- 2. Borg-Skala RPE Check -->
+          <div class="bg-slate-50 rounded-2xl p-4 sm:p-5 border border-slate-200">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <label class="text-sm font-extrabold text-slate-900">
+                2. Subjektives Belastungsempfinden (Borg-Skala 6–20)
+              </label>
+              <span id="borg-target-reminder" class="text-xs font-extrabold px-3 py-1 rounded-lg bg-cyan-100 text-cyan-900">
+                Soll-Korridor Stufe 1: Borg 9–10
+              </span>
+            </div>
+
+            <div class="grid grid-cols-5 sm:grid-cols-8 gap-2" id="borg-grid">
+              <!-- Buttons 6 to 20 injected by JS -->
+            </div>
+
+            <div id="borg-match-feedback" class="mt-3 p-3 rounded-xl text-xs font-bold hidden"></div>
+          </div>
+
+          <!-- 3. Breathing Pattern Observation -->
+          <div class="bg-slate-50 rounded-2xl p-4 sm:p-5 border border-slate-200">
+            <label class="block text-sm font-extrabold text-slate-900 mb-2.5">
+              3. Beobachtetes Atemmuster („Talk-Test“ im Wasser)
+            </label>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5" id="breathing-options">
+              <button type="button" data-breath="relaxed" onclick="selectBreathing('relaxed')"
+                class="breath-btn p-4 rounded-2xl border-2 border-slate-200 bg-white text-left hover:border-emerald-400 transition">
+                <span class="block font-extrabold text-sm text-slate-900">Ruhiger 3er/4er-Zug</span>
+                <span class="block text-xs text-slate-500 mt-0.5">Entspannter Rhythmus, kein Lufthunger</span>
+              </button>
+              <button type="button" data-breath="transition" onclick="selectBreathing('transition')"
+                class="breath-btn p-4 rounded-2xl border-2 border-slate-200 bg-white text-left hover:border-amber-400 transition">
+                <span class="block font-extrabold text-sm text-slate-900">Wechsel auf 2er-Zug</span>
+                <span class="block text-xs text-slate-500 mt-0.5">Erhöhte Atemfrequenz, spürbare Arbeit</span>
+              </button>
+              <button type="button" data-breath="heavy" onclick="selectBreathing('heavy')"
+                class="breath-btn p-4 rounded-2xl border-2 border-slate-200 bg-white text-left hover:border-rose-400 transition">
+                <span class="block font-extrabold text-sm text-slate-900">Hektisch / Atemnot</span>
+                <span class="block text-xs text-slate-500 mt-0.5">Starker Atemantrieb, Hecheln am Rand</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Save & Advance -->
+          <div class="pt-2 flex justify-end">
+            <button type="button" id="btn-save-stage" onclick="saveStageAndProceed()"
+              class="w-full sm:w-auto px-8 py-4 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-black text-base sm:text-lg shadow-lg transition flex items-center justify-center gap-3">
+              <span id="btn-save-stage-label">Stufe speichern & weiter zu Stufe 2</span>
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ===================================================================
+           STEP 3: STUDENT EVALUATION DASHBOARD + PROMINENT PACE + QR EXPORT
+           =================================================================== -->
+      <section id="view-results" class="hidden space-y-6">
+
+        <!-- Header & Meta -->
+        <div class="bg-white rounded-3xl p-5 sm:p-8 shadow-sm border border-slate-200 print-shadow-none">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-100">
+            <div>
+              <span class="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 font-extrabold text-xs uppercase tracking-wider mb-2">
+                Auswertung abgeschlossen • Gespeichert
+              </span>
+              <h2 class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                Deine Aerobe Schwelle (LT1) & GA1-Ziel-Pace
+              </h2>
+              <p class="text-sm text-slate-600 mt-1">
+                Athlet/in: <strong id="res-athlete" class="text-slate-900"></strong> •
+                Beobachter/in: <strong id="res-observer" class="text-slate-900"></strong> •
+                Stufendistanz: <strong id="res-distance" class="text-slate-900"></strong>
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-2 no-print">
+              <button type="button" onclick="window.print()"
+                class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs sm:text-sm border border-slate-300 transition">
+                🖨️ Drucken / PDF
+              </button>
+              <button type="button" onclick="confirmResetStudentTest()"
+                class="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-xs sm:text-sm shadow transition">
+                ↻ Nächster Test
+              </button>
+            </div>
+          </div>
+
+          <!-- PROMINENT GA1 TARGET PACE HERO CARD (25m, 50m, 100m Pace + HR + Stage) -->
+          <div class="mt-6 rounded-3xl bg-slate-950 text-white p-6 sm:p-7 shadow-xl border-2 border-emerald-500/60">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-800">
+              <div class="flex items-center gap-2.5">
+                <span class="px-3 py-1 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs uppercase tracking-wider">
+                  GA1 Ziel-Pace (Aerobe Schwelle)
+                </span>
+                <span id="res-threshold-stage-pill" class="px-3 py-1 rounded-xl bg-slate-800 text-emerald-400 font-extrabold text-xs border border-slate-700">
+                  Ermittelt aus Stufe 2
+                </span>
+              </div>
+              <span id="res-threshold-speed" class="text-xs font-bold text-slate-400 tabular-nums">
+                Geschwindigkeit: 1.15 m/s
+              </span>
+            </div>
+
+            <!-- 4 Prominent Metric Boxes -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-5">
+              <!-- 25m Pace -->
+              <div class="bg-gradient-to-br from-emerald-500/20 to-teal-500/10 border-2 border-emerald-400 rounded-2xl p-4 text-center">
+                <span class="block text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                  25m-Bahn Pace
+                </span>
+                <div id="res-pace-25" class="text-3xl sm:text-4xl font-black text-white tabular-nums mt-1">
+                  21.5 s
+                </div>
+                <span class="block text-[11px] text-emerald-200/80 mt-1 font-medium">
+                  Orientierung pro Bahn
+                </span>
+              </div>
+
+              <!-- 50m Pace -->
+              <div class="bg-gradient-to-br from-cyan-500/20 to-sky-500/10 border-2 border-cyan-400 rounded-2xl p-4 text-center">
+                <span class="block text-xs font-extrabold uppercase tracking-wider text-cyan-300">
+                  50m-Split Pace
+                </span>
+                <div id="res-pace-50" class="text-3xl sm:text-4xl font-black text-white tabular-nums mt-1">
+                  43.0 s
+                </div>
+                <span class="block text-[11px] text-cyan-200/80 mt-1 font-medium">
+                  Doppelbahn / Wende
+                </span>
+              </div>
+
+              <!-- 100m Pace -->
+              <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 text-center">
+                <span class="block text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                  100m-Referenz-Pace
+                </span>
+                <div id="res-pace-100" class="text-2xl sm:text-3xl font-black text-cyan-400 tabular-nums mt-1.5">
+                  01:26.0
+                </div>
+                <span class="block text-[11px] text-slate-400 mt-1 font-medium">
+                  Min:Sek pro 100 m
+                </span>
+              </div>
+
+              <!-- Threshold Heart Rate & Borg -->
+              <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 text-center">
+                <span class="block text-xs font-extrabold uppercase tracking-wider text-rose-400">
+                  Schwellen-Puls & Borg
+                </span>
+                <div id="res-threshold-hr" class="text-2xl sm:text-3xl font-black text-rose-400 tabular-nums mt-1.5">
+                  136 BPM
+                </div>
+                <span id="res-threshold-borg" class="block text-[11px] text-slate-300 mt-1 font-semibold">
+                  Borg 12 • Ruhiger 3er/4er-Zug
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- QR-CODE HANDOVER PANEL FOR TEACHER VIEW -->
+          <div class="mt-6 rounded-3xl bg-cyan-50 border-2 border-cyan-300 p-5 sm:p-6 no-print">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
+              <div class="md:col-span-2 space-y-3">
+                <div class="flex items-center gap-2">
+                  <span class="px-2.5 py-1 rounded-lg bg-cyan-600 text-white font-extrabold text-xs uppercase tracking-wider">
+                    Übergabe an Lehrer-Tablet
+                  </span>
+                  <span class="text-xs font-bold text-cyan-900">100 % Offline-fähig per QR-Code</span>
+                </div>
+                <h3 class="text-lg sm:text-xl font-black text-slate-900">
+                  Ergebnis für den Kurs-Vergleich übertragen
+                </h3>
+                <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                  Zeige diesen QR-Code der Lehrkraft zum Scannen (in der <strong>Lehreransicht</strong>) oder kopiere den kompakten Kurz-Code unten:
+                </p>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <input type="text" id="res-shortcode-input" readonly
+                    class="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-cyan-300 text-xs font-mono text-slate-800 select-all" />
+                  <button type="button" onclick="copyShortCode()"
+                    class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs shrink-0 transition">
+                    📋 Kurz-Code kopieren
+                  </button>
+                </div>
+              </div>
+              <div class="bg-white p-4 rounded-2xl border border-cyan-200 shadow-xs text-center">
+                <div id="qrcode-container" class="flex items-center justify-center min-h-[160px]"></div>
+                <span class="block text-[11px] font-bold text-slate-500 mt-2">QR-Code scannen</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TWO INTERACTIVE CHARTS -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <!-- Chart 1: Threshold Curve -->
+          <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200 print-shadow-none">
+            <div class="mb-4">
+              <h3 class="text-base sm:text-lg font-black text-slate-900">1. Schwellenkurve: Geschwindigkeit vs. Puls & Borg</h3>
+              <p class="text-xs text-slate-500">
+                Der grün markierte Punkt zeigt deine aerobe Schwelle (LT1) vor dem Anstieg der Laktat-/CO₂-Belastung.
+              </p>
+            </div>
+            <div class="relative h-64 sm:h-72 w-full">
+              <canvas id="chart-threshold"></canvas>
+            </div>
+          </div>
+
+          <!-- Chart 2: 12.5m Pacing Profile -->
+          <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200 print-shadow-none">
+            <div class="mb-4">
+              <h3 class="text-base sm:text-lg font-black text-slate-900">2. 12,5m-Pacing-Profil über alle 4 Stufen</h3>
+              <p class="text-xs text-slate-500">
+                Abschnittszeiten pro 12,5 m: Konstante Linien belegen ein ökonomisches Pacing ohne Einbruch.
+              </p>
+            </div>
+            <div class="relative h-64 sm:h-72 w-full">
+              <canvas id="chart-splits"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Stage Table -->
+        <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200 overflow-hidden print-shadow-none">
+          <h3 class="text-base sm:text-lg font-black text-slate-900 mb-4">3. Stufenprotokoll im Detail</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="border-b-2 border-slate-200 text-slate-500 uppercase text-[11px] font-extrabold">
+                  <th class="py-3 px-3">Stufe</th>
+                  <th class="py-3 px-3">Endzeit</th>
+                  <th class="py-3 px-3">25m-Pace</th>
+                  <th class="py-3 px-3">50m-Pace</th>
+                  <th class="py-3 px-3">100m-Pace</th>
+                  <th class="py-3 px-3">Puls</th>
+                  <th class="py-3 px-3">Borg (Soll/Ist)</th>
+                  <th class="py-3 px-3">Atemmuster</th>
+                  <th class="py-3 px-3">Einordnung</th>
+                </tr>
+              </thead>
+              <tbody id="results-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Biochemical Interpretation (Bio-GK Bridge) -->
+        <div class="bg-slate-900 text-white rounded-3xl p-6 sm:p-8 shadow-md print-shadow-none">
+          <span class="inline-block px-3 py-1 rounded-xl bg-cyan-500 text-slate-950 font-black text-xs uppercase tracking-wider mb-3">
+            Wissenschaftspropädeutik • Bio-GK & Sport
+          </span>
+          <h3 class="text-xl font-black mb-2">Stoffwechselphysiologische Interpretation (Bio-Check)</h3>
+          <p id="res-bio-interpretation" class="text-sm text-slate-300 leading-relaxed mb-5"></p>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-slate-800 text-xs text-slate-300">
+            <div class="bg-slate-800/80 p-4 rounded-2xl border border-slate-700">
+              <strong class="text-emerald-400 block mb-1">1. Aerobe Energiebereitstellung (bis LT1):</strong>
+              Pyruvat aus der Glykolyse wird vollständig über <em>oxidative Decarboxylierung</em>, <em>Citratzyklus</em> und <em>Atmungskette</em> verstoffwechselt. Der Laktatspiegel bleibt stabil (~2 mmol/l), die Atmung bleibt im ruhigen 3er/4er-Zug.
+            </div>
+            <div class="bg-slate-800/80 p-4 rounded-2xl border border-slate-700">
+              <strong class="text-amber-400 block mb-1">2. Bikarbonatpuffer & CO₂-Atemreiz (ab Kipppunkt):</strong>
+              Übersteigt der ATP-Bedarf die oxidative Kapazität, wird Pyruvat zu <strong>Laktat</strong> reduziert. Die anfallenden <strong>H⁺-Ionen</strong> reagieren mit Bikarbonat (HCO₃⁻) zu H₂O und <strong>CO₂</strong> – der steigende CO₂-Partialdruck im Blut erzwingt den Wechsel auf den 2er-Zug.
+            </div>
+          </div>
+        </div>
+
+      </section>
+    </div>
+
+
+    <!-- #####################################################################
+         MODE B: LEHRERANSICHT (KURS-AUSWERTUNG & QR-SCANNER)
+         ##################################################################### -->
+    <div id="mode-teacher" class="hidden space-y-6">
+
+      <!-- Teacher Top Action & Import Bar -->
+      <div class="bg-white rounded-3xl p-5 sm:p-7 shadow-sm border border-slate-200">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-slate-100">
+          <div>
+            <span class="inline-block px-3 py-1 rounded-full bg-cyan-50 text-cyan-800 font-extrabold text-xs uppercase tracking-wider mb-2">
+              Sicherungsphase • Kurs-Übersicht Q1
+            </span>
+            <h2 class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+              Kurs-Auswertung & Schwellen-Vergleich
+            </h2>
+            <p class="text-sm text-slate-600 mt-1">
+              Sammle alle Schülerergebnisse per QR-Code-Scan oder Kurz-Code ein und vergleiche die individuellen GA1-Paces.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2.5">
+            <button type="button" onclick="toggleQrScanner()" id="btn-toggle-scanner"
+              class="px-4 py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white font-extrabold text-xs sm:text-sm shadow transition flex items-center gap-2">
+              <span>📷 QR-Code scannen</span>
+            </button>
+            <button type="button" onclick="loadDemoCourseData()"
+              class="px-4 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs sm:text-sm border border-slate-300 transition">
+              ✨ Demo-Kursdaten laden
+            </button>
+            <button type="button" onclick="exportCourseCsv()"
+              class="px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm shadow transition">
+              📥 CSV-Export
+            </button>
+          </div>
+        </div>
+
+        <!-- QR Scanner Viewport (Hidden by default) -->
+        <div id="qr-scanner-box" class="hidden mt-6 p-5 rounded-3xl bg-slate-950 text-white border-2 border-cyan-500">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h3 class="font-black text-base text-cyan-400">Kamera-Scanner aktiv</h3>
+              <p class="text-xs text-slate-300">Halte die Kamera auf den QR-Code eines Schüler-Tablets.</p>
+            </div>
+            <button type="button" onclick="stopQrScanner()"
+              class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs">
+              Scanner schließen
+            </button>
+          </div>
+          <div id="qr-reader" class="max-w-md mx-auto rounded-2xl overflow-hidden bg-slate-900"></div>
+        </div>
+
+        <!-- Manual Short-Code Import Bar -->
+        <div class="mt-5 flex flex-col sm:flex-row gap-2.5">
+          <input type="text" id="input-import-code" placeholder="Kurz-Code hier einfügen (z. B. LT1|Leonie M.|100|2|21.5|43.0|86.0|136|12|relaxed)..."
+            class="flex-1 px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-cyan-500 focus:outline-none text-xs sm:text-sm font-mono bg-slate-50" />
+          <button type="button" onclick="importShortCodeFromInput()"
+            class="px-6 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs sm:text-sm shrink-0 transition">
+            + Ergebnis hinzufügen
+          </button>
+        </div>
+      </div>
+
+      <!-- Course KPI Summary Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200">
+          <span class="block text-xs font-extrabold uppercase tracking-wider text-slate-400">Erfasste SuS</span>
+          <div id="kpi-count" class="text-3xl font-black text-slate-900 tabular-nums mt-1">0</div>
+          <span class="block text-xs text-slate-500 mt-1">Athletinnen & Athleten</span>
+        </div>
+
+        <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200">
+          <span class="block text-xs font-extrabold uppercase tracking-wider text-emerald-600">Ø 25m-Schwellen-Pace</span>
+          <div id="kpi-avg-pace25" class="text-3xl font-black text-slate-900 tabular-nums mt-1">—</div>
+          <span id="kpi-avg-pace50" class="block text-xs text-slate-500 mt-1 tabular-nums">Ø 50m: —</span>
+        </div>
+
+        <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200">
+          <span class="block text-xs font-extrabold uppercase tracking-wider text-cyan-600">Kurs-Spannweite (25m)</span>
+          <div id="kpi-range-pace25" class="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums mt-1">—</div>
+          <span class="block text-xs text-slate-500 mt-1">Schnellste vs. Basis-Pace</span>
+        </div>
+
+        <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200">
+          <span class="block text-xs font-extrabold uppercase tracking-wider text-rose-600">Ø Schwellen-Puls</span>
+          <div id="kpi-avg-hr" class="text-3xl font-black text-slate-900 tabular-nums mt-1">—</div>
+          <span id="kpi-common-stage" class="block text-xs text-slate-500 mt-1">Häufigste Schwelle: —</span>
+        </div>
+      </div>
+
+      <!-- Horizontal Bar Chart: Course Pace Comparison -->
+      <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h3 class="text-lg font-black text-slate-900">Kurs-Vergleich: Individuelle GA1-Schwellen-Pace</h3>
+            <p class="text-xs text-slate-500">
+              Sortiert vom schnellsten zum langsamsten Schwellentempo • Farbcodierung nach erreichter Schwellenstufe.
+            </p>
+          </div>
+          <!-- Toggle 25m vs 50m Pace -->
+          <div class="flex rounded-xl bg-slate-100 p-1 text-xs font-extrabold border border-slate-200 self-start">
+            <button type="button" id="btn-chart-pace25" onclick="setTeacherChartMetric('pace25')"
+              class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white shadow-xs transition">
+              25m-Pace (Sek.)
+            </button>
+            <button type="button" id="btn-chart-pace50" onclick="setTeacherChartMetric('pace50')"
+              class="px-3.5 py-1.5 rounded-lg text-slate-600 transition">
+              50m-Pace (Sek.)
+            </button>
+          </div>
+        </div>
+
+        <!-- Legend for Threshold Stage Colors -->
+        <div class="flex flex-wrap gap-3 text-xs font-bold mb-4">
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-sky-500"></span> Schwelle Stufe 1</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-emerald-500"></span> Schwelle Stufe 2</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-amber-500"></span> Schwelle Stufe 3</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-rose-500"></span> Schwelle Stufe 4</span>
+        </div>
+
+        <div id="teacher-chart-wrapper" class="relative w-full" style="height: 360px;">
+          <canvas id="chart-course-comparison"></canvas>
+        </div>
+        <div id="teacher-empty-state" class="hidden py-12 text-center text-slate-500 text-sm">
+          Noch keine Schülerergebnisse vorhanden. Scanne einen QR-Code, füge einen Kurz-Code ein oder klicke auf <strong>„Demo-Kursdaten laden“</strong>.
+        </div>
+      </div>
+
+      <!-- Course Roster Table -->
+      <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200 overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h3 class="text-lg font-black text-slate-900">Alle erfassten Ergebnisse im Detail</h3>
+          <div class="flex items-center gap-2">
+            <select id="teacher-sort-select" onchange="renderTeacherDashboard()"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-slate-50 text-slate-800">
+              <option value="pace25_asc">Sortieren: 25m-Pace (schnellste zuerst)</option>
+              <option value="pace25_desc">Sortieren: 25m-Pace (langsamste zuerst)</option>
+              <option value="name_asc">Sortieren: Name (A–Z)</option>
+              <option value="hr_desc">Sortieren: Schwellen-Puls (absteigend)</option>
+            </select>
+            <button type="button" onclick="confirmClearCourseRecords()"
+              class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs border border-rose-200 transition">
+              Alle löschen
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="border-b-2 border-slate-200 text-slate-500 uppercase text-[11px] font-extrabold">
+                <th class="py-3 px-3">Rang</th>
+                <th class="py-3 px-3">Athlet/in</th>
+                <th class="py-3 px-3">Distanz</th>
+                <th class="py-3 px-3">Schwelle (LT1)</th>
+                <th class="py-3 px-3">25m-Pace</th>
+                <th class="py-3 px-3">50m-Pace</th>
+                <th class="py-3 px-3">100m-Pace</th>
+                <th class="py-3 px-3">Puls</th>
+                <th class="py-3 px-3">Borg / Atmung</th>
+                <th class="py-3 px-3 text-right">Aktion</th>
+              </tr>
+            </thead>
+            <tbody id="teacher-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <script>
+    /* =========================================================================
+       CONSTANTS & STAGE DEFINITIONS
+       ========================================================================= */
+    const STORAGE_KEY_RECORDS = "schwimm_lt1_course_records_v1";
+
+    const STAGE_DEFINITIONS = [
+      {
+        stageNum: 1,
+        name: "Stufe 1: Sehr lockeres Tempo",
+        shortName: "Stufe 1",
+        borgMin: 9,
+        borgMax: 10,
+        borgLabel: "Borg 9–10",
+        instruction: "Ansage an Athlet/in: „Schwimme ganz locker ein – du könntest dich dabei problemlos unterhalten.“",
+        cardBg: "bg-sky-50 border-sky-300",
+        badgeBg: "bg-sky-600 text-white"
+      },
+      {
+        stageNum: 2,
+        name: "Stufe 2: Kontrolliert (Ziel: Aerobe Schwelle)",
+        shortName: "Stufe 2",
+        borgMin: 11,
+        borgMax: 12,
+        borgLabel: "Borg 11–12",
+        instruction: "Ansage an Athlet/in: „Zügiges, aber rhythmisch völlig entspanntes Dauertempo (ruhiger 3er- oder 4er-Atemzug).“",
+        cardBg: "bg-emerald-50 border-emerald-400",
+        badgeBg: "bg-emerald-600 text-white"
+      },
+      {
+        stageNum: 3,
+        name: "Stufe 3: Forderndes Tempo (Übergang)",
+        shortName: "Stufe 3",
+        borgMin: 13,
+        borgMax: 14,
+        borgLabel: "Borg 13–14",
+        instruction: "Ansage an Athlet/in: „Spürbar anstrengender – wenn du häufiger atmen musst, wechsle ruhig auf den 2er-Zug.“",
+        cardBg: "bg-amber-50 border-amber-300",
+        badgeBg: "bg-amber-600 text-white"
+      },
+      {
+        stageNum: 4,
+        name: "Stufe 4: Hartes Tempo (Anaerobe Schwelle)",
+        shortName: "Stufe 4",
+        borgMin: 15,
+        borgMax: 16,
+        borgLabel: "Borg 15–16",
+        instruction: "Ansage an Athlet/in: „Hohes, aber noch kontrolliertes Renntempo (kein All-out-Sprint!).“",
+        cardBg: "bg-rose-50 border-rose-300",
+        badgeBg: "bg-rose-600 text-white"
+      }
+    ];
+
+    const BORG_DESCRIPTIONS = {
+      6: "Überhaupt nicht anstrengend",
+      7: "Extrem leicht",
+      8: "Extrem leicht",
+      9: "Sehr leicht",
+      10: "Sehr leicht",
+      11: "Recht leicht",
+      12: "Recht leicht (Aerobe Schwelle)",
+      13: "Etwas anstrengend",
+      14: "Etwas anstrengend",
+      15: "Anstrengend (schwer)",
+      16: "Anstrengend (Anaerobe Schwelle)",
+      17: "Sehr anstrengend",
+      18: "Sehr anstrengend",
+      19: "Extrem anstrengend",
+      20: "Maximale Ausbelastung"
+    };
+
+    const BREATH_LABELS = {
+      relaxed: "Ruhiger 3er/4er-Zug",
+      transition: "Wechsel auf 2er-Zug",
+      heavy: "Hektisch / Atemnot"
+    };
+
+    /* =========================================================================
+       APPLICATION STATE
+       ========================================================================= */
+    let appState = {
+      athleteName: "",
+      observerName: "",
+      distance: 100,
+      restDurationSec: 45,
+      soundEnabled: true,
+      currentStageIdx: 0,
+      stagesData: []
+    };
+
+    let swState = {
+      running: false,
+      finished: false,
+      startTimePerf: 0,
+      elapsedMs: 0,
+      rafId: null,
+      splitsMs: []
+    };
+
+    let restTimerState = {
+      intervalId: null,
+      remainingSec: 45,
+      totalSec: 45
+    };
+
+    let currentForm = {
+      hrMode: "15s",
+      hrBpm: null,
+      borgValue: null,
+      breathing: null
+    };
+
+    let pulse15sTimer = null;
+    let tapBeatCount = 0;
+    let tapBeatStartTime = 0;
+
+    // Charts & QR Scanner
+    let thresholdChartInstance = null;
+    let splitsChartInstance = null;
+    let courseChartInstance = null;
+    let teacherChartMetric = "pace25"; // 'pace25' or 'pace50'
+    let html5QrScanner = null;
+    let qrScannerActive = false;
+
+    /* =========================================================================
+       INIT & NAVIGATION MODE SWITCHING
+       ========================================================================= */
+    document.addEventListener("DOMContentLoaded", () => {
+      buildBorgGrid();
+      selectDistance(100);
+      updateTeacherBadgeCount();
+    });
+
+    function switchMainMode(mode) {
+      const tabStudent = document.getElementById("tab-student");
+      const tabTeacher = document.getElementById("tab-teacher");
+      const viewStudent = document.getElementById("mode-student");
+      const viewTeacher = document.getElementById("mode-teacher");
+
+      if (mode === "student") {
+        stopQrScanner();
+        tabStudent.className = "px-3.5 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center gap-2 bg-cyan-500 text-slate-950 shadow";
+        tabTeacher.className = "px-3.5 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center gap-2 text-slate-300 hover:text-white";
+        viewStudent.classList.remove("hidden");
+        viewTeacher.classList.add("hidden");
+      } else {
+        tabTeacher.className = "px-3.5 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center gap-2 bg-cyan-500 text-slate-950 shadow";
+        tabStudent.className = "px-3.5 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center gap-2 text-slate-300 hover:text-white";
+        viewStudent.classList.add("hidden");
+        viewTeacher.classList.remove("hidden");
+        renderTeacherDashboard();
+      }
+    }
+
+    /* =========================================================================
+       SETUP SCREEN LOGIC
+       ========================================================================= */
+    function selectDistance(dist) {
+      appState.distance = dist;
+      document.querySelectorAll(".dist-btn").forEach(btn => {
+        const d = parseInt(btn.dataset.dist, 10);
+        if (d === dist) {
+          btn.className = "dist-btn py-3.5 px-2 rounded-2xl border-2 font-black text-base transition text-center border-cyan-600 bg-cyan-600 text-white shadow-md";
+        } else {
+          btn.className = "dist-btn py-3.5 px-2 rounded-2xl border-2 font-black text-base transition text-center border-slate-200 bg-slate-50 text-slate-700 hover:border-cyan-400";
+        }
+      });
+    }
+
+    function adjustRest(delta) {
+      const input = document.getElementById("input-rest");
+      let val = parseInt(input.value, 10) || 45;
+      val = Math.min(300, Math.max(15, val + delta));
+      input.value = val;
+    }
+
+    function startTestSession() {
+      const athleteInput = document.getElementById("input-athlete").value.trim();
+      const observerInput = document.getElementById("input-observer").value.trim();
+      const restVal = parseInt(document.getElementById("input-rest").value, 10);
+
+      if (!athleteInput) {
+        showToast("Bitte zuerst den Namen der Athletin / des Athleten eintragen!");
+        document.getElementById("input-athlete").focus();
+        return;
+      }
+
+      appState.athleteName = athleteInput;
+      appState.observerName = observerInput || "Tandem-Coach";
+      appState.restDurationSec = (restVal && restVal >= 10) ? restVal : 45;
+      appState.soundEnabled = document.getElementById("chk-sound").checked;
+      appState.currentStageIdx = 0;
+      appState.stagesData = [];
+
+      document.getElementById("view-setup").classList.add("hidden");
+      document.getElementById("view-results").classList.add("hidden");
+      document.getElementById("view-stage").classList.remove("hidden");
+
+      setupStageView(0);
+    }
+
+    /* =========================================================================
+       ACTIVE STAGE & 12.5m STOPWATCH LOGIC
+       ========================================================================= */
+    function getRequiredSplitCount() {
+      return Math.round(appState.distance / 12.5);
+    }
+
+    function setupStageView(stageIdx) {
+      appState.currentStageIdx = stageIdx;
+      const def = STAGE_DEFINITIONS[stageIdx];
+      const totalSplits = getRequiredSplitCount();
+
+      stopStopwatchLoop();
+      stopRestTimer();
+
+      swState = {
+        running: false,
+        finished: false,
+        startTimePerf: 0,
+        elapsedMs: 0,
+        rafId: null,
+        splitsMs: []
+      };
+
+      currentForm = {
+        hrMode: "15s",
+        hrBpm: null,
+        borgValue: null,
+        breathing: null
+      };
+
+      document.getElementById("stage-athlete-banner").textContent = `${appState.athleteName} (${appState.distance} m)`;
+      document.getElementById("stage-progress-text").textContent = `Stufe ${def.stageNum} von 4`;
+
+      const pills = document.getElementById("stage-step-pills").children;
+      for (let i = 0; i < 4; i++) {
+        if (i < stageIdx) pills[i].className = "h-2.5 rounded-full bg-emerald-500";
+        else if (i === stageIdx) pills[i].className = "h-2.5 rounded-full bg-cyan-600";
+        else pills[i].className = "h-2.5 rounded-full bg-slate-200";
+      }
+
+      const briefCard = document.getElementById("stage-briefing-card");
+      briefCard.className = `rounded-3xl p-5 sm:p-6 border-2 transition-colors ${def.cardBg}`;
+      const badge = document.getElementById("stage-badge");
+      badge.className = `px-3 py-1 rounded-xl font-black text-xs uppercase tracking-wider ${def.badgeBg}`;
+      badge.textContent = `Stufe ${def.stageNum} von 4`;
+
+      document.getElementById("stage-target-borg-badge").textContent = `Soll-Bereich: ${def.borgLabel}`;
+      document.getElementById("stage-title").textContent = def.name;
+      document.getElementById("stage-instruction").textContent = def.instruction;
+      document.getElementById("stage-dist-label").textContent = `${appState.distance} m`;
+      document.getElementById("stage-splits-total-label").textContent = `${totalSplits} × 12,5 m Splits`;
+
+      document.getElementById("rest-timer-panel").classList.add("hidden");
+      document.getElementById("post-stage-form").classList.add("hidden");
+
+      document.getElementById("sw-display").textContent = "00:00.00";
+      document.getElementById("sw-status-dot").className = "w-2.5 h-2.5 rounded-full bg-slate-300";
+      document.getElementById("sw-status-text").textContent = "Bereit zum Start";
+      document.getElementById("sw-next-dist").textContent = "12,5 m";
+      document.getElementById("sw-split-counter").textContent = `(Split 1 / ${totalSplits})`;
+      document.getElementById("sw-next-target-box").classList.remove("hidden");
+      document.getElementById("sw-last-seg-badge").classList.add("hidden");
+      document.getElementById("sw-pace-live").textContent = "";
+
+      const primaryBtn = document.getElementById("btn-sw-primary");
+      primaryBtn.disabled = false;
+      primaryBtn.className = "w-full py-7 sm:py-8 px-6 rounded-3xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-black text-2xl sm:text-3xl shadow-xl shadow-emerald-600/25 transition flex items-center justify-center gap-3";
+      document.getElementById("btn-sw-primary-label").textContent = "START";
+
+      document.getElementById("sw-secondary-controls").classList.add("hidden");
+      document.getElementById("sw-secondary-controls").classList.remove("grid");
+
+      renderSplitsGrid();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function handleStopwatchPrimary() {
+      const totalSplits = getRequiredSplitCount();
+
+      if (!swState.running && !swState.finished) {
+        swState.running = true;
+        swState.startTimePerf = performance.now();
+        document.getElementById("sw-status-dot").className = "w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping";
+        document.getElementById("sw-status-text").textContent = "Zeitmessung läuft...";
+
+        const primaryBtn = document.getElementById("btn-sw-primary");
+        primaryBtn.className = "w-full py-7 sm:py-8 px-6 rounded-3xl bg-cyan-600 hover:bg-cyan-700 active:scale-[0.98] text-white font-black text-2xl sm:text-3xl shadow-xl shadow-cyan-600/25 transition flex items-center justify-center gap-3";
+        updatePrimaryButtonLabel();
+
+        document.getElementById("sw-secondary-controls").classList.remove("hidden");
+        document.getElementById("sw-secondary-controls").classList.add("grid");
+
+        startStopwatchLoop();
+        return;
+      }
+
+      if (swState.running && !swState.finished) {
+        const nowMs = performance.now() - swState.startTimePerf;
+        const prevMs = swState.splitsMs.length > 0 ? swState.splitsMs[swState.splitsMs.length - 1] : 0;
+        const segSec = ((nowMs - prevMs) / 1000).toFixed(2);
+
+        swState.splitsMs.push(nowMs);
+        renderSplitsGrid();
+
+        const segBadge = document.getElementById("sw-last-seg-badge");
+        segBadge.classList.remove("hidden");
+        document.getElementById("sw-last-seg-val").textContent = `${segSec}s`;
+
+        if (swState.splitsMs.length >= totalSplits) {
+          finishStageStopwatch(nowMs);
+        } else {
+          updatePrimaryButtonLabel();
+        }
+      }
+    }
+
+    function updatePrimaryButtonLabel() {
+      const totalSplits = getRequiredSplitCount();
+      const nextSplitNum = swState.splitsMs.length + 1;
+      const nextMeters = (nextSplitNum * 12.5).toFixed(1).replace(".0", "");
+      const isFinal = nextSplitNum === totalSplits;
+
+      document.getElementById("sw-next-dist").textContent = `${nextMeters} m`;
+      document.getElementById("sw-split-counter").textContent = `(Split ${nextSplitNum} / ${totalSplits})`;
+
+      const primaryBtn = document.getElementById("btn-sw-primary");
+      const label = document.getElementById("btn-sw-primary-label");
+
+      if (isFinal) {
+        primaryBtn.className = "w-full py-7 sm:py-8 px-6 rounded-3xl bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white font-black text-2xl sm:text-3xl shadow-xl shadow-rose-600/30 transition flex items-center justify-center gap-3";
+        label.textContent = `ZIEL / ENDZEIT (${nextMeters} m)`;
+      } else {
+        label.textContent = `SPLIT ${nextMeters} m`;
+      }
+    }
+
+    function startStopwatchLoop() {
+      function tick() {
+        if (!swState.running) return;
+        swState.elapsedMs = performance.now() - swState.startTimePerf;
+        document.getElementById("sw-display").textContent = formatTimeMs(swState.elapsedMs);
+        swState.rafId = requestAnimationFrame(tick);
+      }
+      swState.rafId = requestAnimationFrame(tick);
+    }
+
+    function stopStopwatchLoop() {
+      if (swState.rafId) {
+        cancelAnimationFrame(swState.rafId);
+        swState.rafId = null;
+      }
+    }
+
+    function undoLastSplit() {
+      if (swState.splitsMs.length === 0 || swState.finished) return;
+      swState.splitsMs.pop();
+      renderSplitsGrid();
+      updatePrimaryButtonLabel();
+      if (swState.splitsMs.length === 0) {
+        document.getElementById("sw-last-seg-badge").classList.add("hidden");
+      }
+      showToast("Letzter 12,5m-Split entfernt");
+    }
+
+    function confirmResetStageWatch() {
+      openModal(
+        "Stufe neu stoppen?",
+        "Möchtest du die laufende Zeitmessung verwerfen und diese Stufe neu starten?",
+        () => {
+          closeModal();
+          setupStageView(appState.currentStageIdx);
+        }
+      );
+    }
+
+    function finishStageStopwatch(finalMs) {
+      swState.running = false;
+      swState.finished = true;
+      swState.elapsedMs = finalMs;
+      stopStopwatchLoop();
+
+      document.getElementById("sw-display").textContent = formatTimeMs(finalMs);
+      document.getElementById("sw-status-dot").className = "w-2.5 h-2.5 rounded-full bg-rose-500";
+      document.getElementById("sw-status-text").textContent = "Stufe beendet – Endzeit erfasst";
+      document.getElementById("sw-next-target-box").classList.add("hidden");
+
+      const primaryBtn = document.getElementById("btn-sw-primary");
+      primaryBtn.disabled = true;
+      primaryBtn.className = "w-full py-5 px-6 rounded-3xl bg-slate-200 text-slate-500 font-black text-lg cursor-not-allowed flex items-center justify-center gap-2";
+      document.getElementById("btn-sw-primary-label").textContent = `✓ Endzeit erfasst (${formatTimeMs(finalMs)})`;
+
+      const secPer25 = (finalMs / 1000) * (25 / appState.distance);
+      document.getElementById("sw-pace-live").textContent = `Ø 25m-Pace: ${secPer25.toFixed(1)}s`;
+
+      // Automatically start Rest Timer
+      startRestTimer();
+
+      // Open Post-Stage Input Form
+      openPostStageForm(finalMs);
+    }
+
+    function renderSplitsGrid() {
+      const container = document.getElementById("splits-grid");
+      const totalSplits = getRequiredSplitCount();
+      container.innerHTML = "";
+
+      for (let i = 0; i < totalSplits; i++) {
+        const meters = ((i + 1) * 12.5).toFixed(1).replace(".0", "");
+        const hasSplit = i < swState.splitsMs.length;
+        const cumMs = hasSplit ? swState.splitsMs[i] : null;
+        const segMs = hasSplit ? (i === 0 ? cumMs : cumMs - swState.splitsMs[i - 1]) : null;
+        const isFinal = i === totalSplits - 1;
+
+        const div = document.createElement("div");
+        if (hasSplit) {
+          div.className = isFinal
+            ? "p-2.5 rounded-2xl bg-slate-900 text-white border border-slate-800"
+            : "p-2.5 rounded-2xl bg-cyan-50 border border-cyan-200 text-slate-900";
+          div.innerHTML = `
+            <div class="flex items-center justify-between text-[11px] font-extrabold ${isFinal ? 'text-cyan-400' : 'text-cyan-800'}">
+              <span>${meters} m ${isFinal ? '(Ziel)' : ''}</span>
+              <span>+${(segMs / 1000).toFixed(2)}s</span>
+            </div>
+            <div class="text-sm sm:text-base font-black tabular-nums mt-0.5">
+              ${formatTimeMs(cumMs)}
+            </div>
+          `;
+        } else {
+          div.className = "p-2.5 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-slate-400";
+          div.innerHTML = `
+            <div class="text-[11px] font-bold">${meters} m</div>
+            <div class="text-sm font-bold tabular-nums mt-0.5">--:--.--</div>
+          `;
+        }
+        container.appendChild(div);
+      }
+    }
+
+    /* =========================================================================
+       AUTOMATIC REST TIMER
+       ========================================================================= */
+    function startRestTimer() {
+      stopRestTimer();
+      restTimerState.totalSec = appState.restDurationSec;
+      restTimerState.remainingSec = appState.restDurationSec;
+
+      document.getElementById("rest-timer-panel").classList.remove("hidden");
+      updateRestTimerUI();
+
+      const startTime = Date.now();
+      restTimerState.intervalId = setInterval(() => {
+        const elapsedSec = Math.floor((Date.now() - startTime) / 1000);
+        const rem = Math.max(0, restTimerState.totalSec - elapsedSec);
+        restTimerState.remainingSec = rem;
+        updateRestTimerUI();
+
+        if (rem <= 0) {
+          stopRestTimer();
+          playBeepSound();
+          showToast("Pausenzeit abgelaufen! Bereit für die nächste Stufe.");
+        }
+      }, 200);
+    }
+
+    function resetRestTimer() {
+      startRestTimer();
+      showToast("Pausentimer neu gestartet");
+    }
+
+    function stopRestTimer() {
+      if (restTimerState.intervalId) {
+        clearInterval(restTimerState.intervalId);
+        restTimerState.intervalId = null;
+      }
+    }
+
+    function updateRestTimerUI() {
+      const rem = restTimerState.remainingSec;
+      const mins = Math.floor(rem / 60);
+      const secs = rem % 60;
+      const display = document.getElementById("rest-timer-display");
+      display.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+
+      if (rem <= 5 && rem > 0) {
+        display.className = "text-3xl sm:text-4xl font-black tabular-nums text-amber-400";
+      } else if (rem === 0) {
+        display.className = "text-3xl sm:text-4xl font-black tabular-nums text-emerald-400";
+      } else {
+        display.className = "text-3xl sm:text-4xl font-black tabular-nums text-cyan-400";
+      }
+
+      const pct = (rem / restTimerState.totalSec) * 100;
+      document.getElementById("rest-timer-bar").style.width = `${pct}%`;
+    }
+
+    function playBeepSound() {
+      if (!appState.soundEnabled) return;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.25, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.6);
+      } catch (e) {}
+    }
+
+    /* =========================================================================
+       POST-STAGE DIAGNOSTICS FORM (HR, BORG, BREATHING)
+       ========================================================================= */
+    function openPostStageForm(finalMs) {
+      const def = STAGE_DEFINITIONS[appState.currentStageIdx];
+      const formEl = document.getElementById("post-stage-form");
+      formEl.classList.remove("hidden");
+
+      document.getElementById("form-stage-num").textContent = def.stageNum;
+      document.getElementById("form-final-time").textContent = formatTimeMs(finalMs);
+      document.getElementById("borg-target-reminder").textContent = `Soll-Korridor Stufe ${def.stageNum}: ${def.borgLabel}`;
+
+      document.getElementById("input-hr-15s").value = "";
+      document.getElementById("input-hr-bpm").value = "";
+      document.getElementById("hr-calculated-bpm").textContent = "— BPM";
+      document.getElementById("borg-match-feedback").classList.add("hidden");
+
+      // Reset tap beat helper
+      tapBeatCount = 0;
+      tapBeatStartTime = 0;
+      document.getElementById("tap-beat-count").textContent = "0";
+      if (pulse15sTimer) {
+        clearInterval(pulse15sTimer);
+        pulse15sTimer = null;
+      }
+      document.getElementById("hr-15s-helper-status").classList.add("hidden");
+      document.getElementById("btn-hr-counter-15s").textContent = "⏱ 15s-Timer starten";
+
+      document.querySelectorAll(".borg-btn").forEach(btn => {
+        const val = parseInt(btn.dataset.borg, 10);
+        const isTarget = val >= def.borgMin && val <= def.borgMax;
+        btn.className = isTarget
+          ? "borg-btn py-3 px-1 rounded-xl border-2 border-cyan-400 bg-cyan-50 text-slate-900 font-extrabold text-sm transition"
+          : "borg-btn py-3 px-1 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold text-sm hover:border-slate-400 transition";
+      });
+
+      document.querySelectorAll(".breath-btn").forEach(btn => {
+        btn.className = "breath-btn p-4 rounded-2xl border-2 border-slate-200 bg-white text-left hover:border-cyan-400 transition";
+      });
+
+      const saveLabel = document.getElementById("btn-save-stage-label");
+      if (appState.currentStageIdx < 3) {
+        saveLabel.textContent = `Stufe ${def.stageNum} speichern & weiter zu Stufe ${def.stageNum + 1}`;
+      } else {
+        saveLabel.textContent = "Test abschließen & Auswertung anzeigen";
+      }
+
+      formEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function setHrMode(mode) {
+      currentForm.hrMode = mode;
+      const btn15 = document.getElementById("hr-mode-15s");
+      const btnBpm = document.getElementById("hr-mode-bpm");
+      const box15 = document.getElementById("hr-input-15s-box");
+      const boxBpm = document.getElementById("hr-input-bpm-box");
+
+      if (mode === "15s") {
+        btn15.className = "px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs transition";
+        btnBpm.className = "px-3 py-1.5 rounded-lg text-slate-600 transition";
+        box15.classList.remove("hidden");
+        boxBpm.classList.add("hidden");
+        updateHrFrom15s();
+      } else {
+        btnBpm.className = "px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-xs transition";
+        btn15.className = "px-3 py-1.5 rounded-lg text-slate-600 transition";
+        boxBpm.classList.remove("hidden");
+        box15.classList.add("hidden");
+        updateHrDirect();
+      }
+    }
+
+    function updateHrFrom15s() {
+      const count = parseInt(document.getElementById("input-hr-15s").value, 10);
+      if (count && count > 0) {
+        const bpm = count * 4;
+        currentForm.hrBpm = bpm;
+        document.getElementById("hr-calculated-bpm").textContent = `${bpm} BPM`;
+      } else {
+        currentForm.hrBpm = null;
+        document.getElementById("hr-calculated-bpm").textContent = "— BPM";
+      }
+    }
+
+    function updateHrDirect() {
+      const bpm = parseInt(document.getElementById("input-hr-bpm").value, 10);
+      currentForm.hrBpm = (bpm && bpm > 0) ? bpm : null;
+    }
+
+    function start15sPulseHelper() {
+      if (pulse15sTimer) clearInterval(pulse15sTimer);
+      tapBeatCount = 0;
+      tapBeatStartTime = performance.now();
+      document.getElementById("tap-beat-count").textContent = "0";
+
+      const statusEl = document.getElementById("hr-15s-helper-status");
+      const btn = document.getElementById("btn-hr-counter-15s");
+      let sec = 15;
+      statusEl.classList.remove("hidden");
+      statusEl.textContent = `Jetzt Schläge zählen oder unten tippen: ${sec}s...`;
+      btn.textContent = `Zähle... (${sec}s)`;
+
+      pulse15sTimer = setInterval(() => {
+        sec--;
+        if (sec > 0) {
+          statusEl.textContent = `Jetzt Schläge zählen oder unten tippen: ${sec}s...`;
+          btn.textContent = `Zähle... (${sec}s)`;
+        } else {
+          clearInterval(pulse15sTimer);
+          pulse15sTimer = null;
+          statusEl.textContent = "15s beendet! Gezählte Schläge prüfen.";
+          btn.textContent = "⏱ 15s-Timer neu starten";
+          playBeepSound();
+          if (tapBeatCount >= 10) {
+            document.getElementById("input-hr-15s").value = tapBeatCount;
+            updateHrFrom15s();
+          } else {
+            document.getElementById("input-hr-15s").focus();
+          }
+        }
+      }, 1000);
+    }
+
+    function tapPulseBeat() {
+      if (!pulse15sTimer && tapBeatCount === 0) {
+        start15sPulseHelper();
+      }
+      tapBeatCount++;
+      document.getElementById("tap-beat-count").textContent = String(tapBeatCount);
+      document.getElementById("input-hr-15s").value = tapBeatCount;
+      updateHrFrom15s();
+    }
+
+    function buildBorgGrid() {
+      const grid = document.getElementById("borg-grid");
+      grid.innerHTML = "";
+      for (let b = 6; b <= 20; b++) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.borg = b;
+        btn.onclick = () => selectBorg(b);
+        btn.className = "borg-btn py-3 px-1 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold text-sm transition";
+        btn.textContent = b;
+        grid.appendChild(btn);
+      }
+    }
+
+    function selectBorg(val) {
+      currentForm.borgValue = val;
+      const def = STAGE_DEFINITIONS[appState.currentStageIdx];
+
+      document.querySelectorAll(".borg-btn").forEach(btn => {
+        const b = parseInt(btn.dataset.borg, 10);
+        const isTarget = b >= def.borgMin && b <= def.borgMax;
+        if (b === val) {
+          btn.className = "borg-btn py-3 px-1 rounded-xl border-2 border-slate-900 bg-slate-900 text-white font-black text-sm shadow transition scale-105";
+        } else if (isTarget) {
+          btn.className = "borg-btn py-3 px-1 rounded-xl border-2 border-cyan-400 bg-cyan-50 text-slate-900 font-extrabold text-sm transition";
+        } else {
+          btn.className = "borg-btn py-3 px-1 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold text-sm transition";
+        }
+      });
+
+      const fb = document.getElementById("borg-match-feedback");
+      fb.classList.remove("hidden");
+      const desc = BORG_DESCRIPTIONS[val] || "";
+
+      if (val >= def.borgMin && val <= def.borgMax) {
+        fb.className = "mt-3 p-3 rounded-xl text-xs font-bold bg-emerald-100 text-emerald-950 border border-emerald-300";
+        fb.textContent = `✓ Treffer! Borg ${val} („${desc}“) liegt exakt im Soll-Korridor (${def.borgLabel}).`;
+      } else if (val > def.borgMax) {
+        fb.className = "mt-3 p-3 rounded-xl text-xs font-bold bg-amber-100 text-amber-950 border border-amber-300";
+        fb.textContent = `⚠ Höher als Soll-Korridor (${def.borgLabel}): Borg ${val} („${desc}“) – Tempo war subjektiv schon anstrengender.`;
+      } else {
+        fb.className = "mt-3 p-3 rounded-xl text-xs font-bold bg-sky-100 text-sky-950 border border-sky-300";
+        fb.textContent = `ℹ Niedriger als Soll-Korridor (${def.borgLabel}): Borg ${val} („${desc}“) – Tempo war noch sehr moderat.`;
+      }
+    }
+
+    function selectBreathing(type) {
+      currentForm.breathing = type;
+      document.querySelectorAll(".breath-btn").forEach(btn => {
+        const t = btn.dataset.breath;
+        if (t === type) {
+          btn.className = "breath-btn p-4 rounded-2xl border-2 border-cyan-600 bg-cyan-50 text-left shadow-xs transition";
+        } else {
+          btn.className = "breath-btn p-4 rounded-2xl border-2 border-slate-200 bg-white text-left hover:border-cyan-400 transition";
+        }
+      });
+    }
+
+    function saveStageAndProceed() {
+      if (!currentForm.hrBpm || currentForm.hrBpm < 40 || currentForm.hrBpm > 240) {
+        showToast("Bitte einen gültigen Puls (Schläge in 15s oder BPM) eintragen!");
+        return;
+      }
+      if (!currentForm.borgValue) {
+        showToast("Bitte den empfundenen Borg-Wert (6–20) auswählen!");
+        return;
+      }
+      if (!currentForm.breathing) {
+        showToast("Bitte das beobachtete Atemmuster auswählen!");
+        return;
+      }
+
+      const def = STAGE_DEFINITIONS[appState.currentStageIdx];
+      const totalMs = swState.elapsedMs;
+      const totalSec = totalMs / 1000;
+      const pace25Sec = totalSec * (25 / appState.distance);
+      const pace50Sec = totalSec * (50 / appState.distance);
+      const pace100Sec = totalSec * (100 / appState.distance);
+      const speedMs = appState.distance / totalSec;
+
+      const segmentSecs = swState.splitsMs.map((cumMs, idx) => {
+        const prev = idx === 0 ? 0 : swState.splitsMs[idx - 1];
+        return Number(((cumMs - prev) / 1000).toFixed(2));
+      });
+
+      appState.stagesData.push({
+        stageNum: def.stageNum,
+        shortName: def.shortName,
+        borgLabel: def.borgLabel,
+        totalMs,
+        totalSec,
+        pace25Sec,
+        pace50Sec,
+        pace100Sec,
+        speedMs,
+        hrBpm: currentForm.hrBpm,
+        borgActual: currentForm.borgValue,
+        breathing: currentForm.breathing,
+        splitsMs: [...swState.splitsMs],
+        segmentSecs
+      });
+
+      if (appState.currentStageIdx < 3) {
+        setupStageView(appState.currentStageIdx + 1);
+      } else {
+        stopRestTimer();
+        renderStudentEvaluation();
+      }
+    }
+
+    /* =========================================================================
+       AEROBIC THRESHOLD DETECTION & STUDENT EVALUATION + QR GENERATION
+       ========================================================================= */
+    function detectAerobicThreshold(stages) {
+      // Highest stage with Borg <= 12 AND relaxed breathing (3er/4er-Zug)
+      let candidate = null;
+      for (const s of stages) {
+        if (s.borgActual <= 12 && s.breathing === "relaxed") {
+          candidate = s;
+        }
+      }
+      if (!candidate) {
+        for (const s of stages) {
+          if (s.borgActual <= 13 && s.breathing !== "heavy") {
+            candidate = s;
+            break;
+          }
+        }
+      }
+      return candidate || stages[0];
+    }
+
+    function renderStudentEvaluation() {
+      document.getElementById("view-stage").classList.add("hidden");
+      document.getElementById("view-results").classList.remove("hidden");
+
+      const threshold = detectAerobicThreshold(appState.stagesData);
+
+      // Meta
+      document.getElementById("res-athlete").textContent = appState.athleteName;
+      document.getElementById("res-observer").textContent = appState.observerName;
+      document.getElementById("res-distance").textContent = `${appState.distance} m (25m-Bahn)`;
+
+      // Prominent GA1 Pace Hero Card
+      document.getElementById("res-threshold-stage-pill").textContent = `Ermittelt aus Stufe ${threshold.stageNum}`;
+      document.getElementById("res-threshold-speed").textContent = `Geschwindigkeit: ${threshold.speedMs.toFixed(2)} m/s`;
+      document.getElementById("res-pace-25").textContent = `${threshold.pace25Sec.toFixed(1)} s`;
+      document.getElementById("res-pace-50").textContent = formatPace50(threshold.pace50Sec);
+      document.getElementById("res-pace-100").textContent = formatPace100(threshold.pace100Sec);
+      document.getElementById("res-threshold-hr").textContent = `${threshold.hrBpm} BPM`;
+      document.getElementById("res-threshold-borg").textContent = `Borg ${threshold.borgActual} • ${BREATH_LABELS[threshold.breathing]}`;
+
+      // Build Compact Record Object & Save Locally
+      const record = {
+        id: `${appState.athleteName.toLowerCase().replace(/\s+/g, "_")}_${Date.now()}`,
+        athlete: appState.athleteName,
+        observer: appState.observerName,
+        distance: appState.distance,
+        thresholdStage: threshold.stageNum,
+        pace25: Number(threshold.pace25Sec.toFixed(1)),
+        pace50: Number(threshold.pace50Sec.toFixed(1)),
+        pace100: Number(threshold.pace100Sec.toFixed(1)),
+        hrBpm: threshold.hrBpm,
+        borg: threshold.borgActual,
+        breathing: threshold.breathing,
+        timestamp: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
+      };
+
+      saveCourseRecord(record);
+
+      // Generate Compact Short-Code & QR-Code
+      const shortCode = encodeRecordToShortCode(record);
+      document.getElementById("res-shortcode-input").value = shortCode;
+      renderQrCode(shortCode);
+
+      // Detailed Stage Table
+      const tbody = document.getElementById("results-table-body");
+      tbody.innerHTML = "";
+      appState.stagesData.forEach(s => {
+        const isLT1 = s.stageNum === threshold.stageNum;
+        const isAbove = s.stageNum > threshold.stageNum;
+
+        let statusBadge = `<span class="px-2.5 py-1 rounded-lg bg-sky-100 text-sky-900 font-bold text-xs">Rein aerob</span>`;
+        if (isLT1) {
+          statusBadge = `<span class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-extrabold text-xs">★ Aerobe Schwelle (LT1)</span>`;
+        } else if (isAbove) {
+          statusBadge = `<span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-950 font-bold text-xs">Aerob-anaerober Übergang</span>`;
+        }
+
+        const tr = document.createElement("tr");
+        if (isLT1) tr.className = "bg-emerald-50/70";
+        tr.innerHTML = `
+          <td class="py-3.5 px-3 font-extrabold text-slate-900">Stufe ${s.stageNum}</td>
+          <td class="py-3.5 px-3 tabular-nums font-bold">${formatTimeMs(s.totalMs)}</td>
+          <td class="py-3.5 px-3 tabular-nums font-extrabold text-emerald-800">${s.pace25Sec.toFixed(1)} s</td>
+          <td class="py-3.5 px-3 tabular-nums font-bold text-cyan-800">${formatPace50(s.pace50Sec)}</td>
+          <td class="py-3.5 px-3 tabular-nums">${formatPace100(s.pace100Sec)}</td>
+          <td class="py-3.5 px-3 tabular-nums font-bold text-rose-700">${s.hrBpm} BPM</td>
+          <td class="py-3.5 px-3 tabular-nums">${s.borgLabel.replace("Borg ", "")} / <strong>${s.borgActual}</strong></td>
+          <td class="py-3.5 px-3">${BREATH_LABELS[s.breathing]}</td>
+          <td class="py-3.5 px-3">${statusBadge}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      // Tailored Bio-GK Interpretation
+      const nextStage = appState.stagesData.find(s => s.stageNum === threshold.stageNum + 1);
+      let bioText = `Für ${appState.athleteName} liegt die individuelle aerobe Schwelle (LT1) bei Stufe ${threshold.stageNum}. Für effektives Grundlagenausdauertraining (GA1) im rein aeroben Bereich ergibt sich damit eine Ziel-Pace von ${threshold.pace25Sec.toFixed(1)} Sekunden pro 25m-Bahn bzw. ${formatPace50(threshold.pace50Sec)} pro 50 m bei einem Schwellenpuls von ${threshold.hrBpm} BPM. `;
+      if (nextStage) {
+        bioText += `Ab Stufe ${nextStage.stageNum} (${nextStage.pace25Sec.toFixed(1)} s / 25 m, Puls ${nextStage.hrBpm} BPM, Borg ${nextStage.borgActual}) reicht die oxidative Kapazität der Mitochondrien nicht mehr vollständig aus: Durch vermehrte Milchsäuregärung werden Protonen (H⁺) über das Bikarbonat-Puffersystem zu CO₂ umgewandelt („${BREATH_LABELS[nextStage.breathing]}“).`;
+      } else {
+        bioText += `Alle vier Stufen blieben im aeroben bzw. stabilen Bereich – die Pace von Stufe ${threshold.stageNum} bildet den optimalen GA1-Trainingsrichtwert.`;
+      }
+      document.getElementById("res-bio-interpretation").textContent = bioText;
+
+      renderStudentCharts(threshold);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function renderQrCode(textPayload) {
+      const container = document.getElementById("qrcode-container");
+      container.innerHTML = "";
+      if (typeof QRCode !== "undefined") {
+        new QRCode(container, {
+          text: textPayload,
+          width: 176,
+          height: 176,
+          colorDark: "#0f172a",
+          colorLight: "#ffffff",
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      } else {
+        container.innerHTML = `<p class="text-xs text-slate-500">QR-Bibliothek offline – bitte Kurz-Code nutzen.</p>`;
+      }
+    }
+
+    function renderStudentCharts(threshold) {
+      if (typeof Chart === "undefined") return;
+
+      const labels = appState.stagesData.map(s => `Stufe ${s.stageNum} (${s.pace25Sec.toFixed(1)}s/25m)`);
+      const hrData = appState.stagesData.map(s => s.hrBpm);
+      const borgData = appState.stagesData.map(s => s.borgActual);
+      const pointColors = appState.stagesData.map(s => s.stageNum === threshold.stageNum ? "#059669" : "#e11d48");
+      const pointRadii = appState.stagesData.map(s => s.stageNum === threshold.stageNum ? 9 : 5);
+
+      if (thresholdChartInstance) thresholdChartInstance.destroy();
+      const ctx1 = document.getElementById("chart-threshold").getContext("2d");
+      thresholdChartInstance = new Chart(ctx1, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Herzfrequenz (BPM)",
+              data: hrData,
+              borderColor: "#e11d48",
+              backgroundColor: "rgba(225, 29, 72, 0.12)",
+              borderWidth: 3,
+              pointBackgroundColor: pointColors,
+              pointBorderColor: "#ffffff",
+              pointBorderWidth: 2,
+              pointRadius: pointRadii,
+              tension: 0.25,
+              yAxisID: "yHr"
+            },
+            {
+              label: "Borg-Wert (6–20)",
+              data: borgData,
+              borderColor: "#0284c7",
+              borderDash: [6, 4],
+              borderWidth: 2.5,
+              pointRadius: 5,
+              tension: 0.2,
+              yAxisID: "yBorg"
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { position: "bottom", labels: { font: { family: "Inter", weight: "bold" } } }
+          },
+          scales: {
+            yHr: {
+              type: "linear",
+              position: "left",
+              title: { display: true, text: "Puls (BPM)", font: { weight: "bold" } },
+              suggestedMin: 90,
+              suggestedMax: 190
+            },
+            yBorg: {
+              type: "linear",
+              position: "right",
+              min: 6,
+              max: 20,
+              grid: { drawOnChartArea: false },
+              title: { display: true, text: "Borg-Skala", font: { weight: "bold" } }
+            }
+          }
+        }
+      });
+
+      if (splitsChartInstance) splitsChartInstance.destroy();
+      const totalSplits = getRequiredSplitCount();
+      const splitLabels = Array.from({ length: totalSplits }, (_, i) => {
+        const m = ((i + 1) * 12.5).toFixed(1).replace(".0", "");
+        return `${m}m`;
+      });
+      const stageColors = ["#0284c7", "#059669", "#d97706", "#e11d48"];
+      const splitDatasets = appState.stagesData.map((s, idx) => ({
+        label: `Stufe ${s.stageNum}`,
+        data: s.segmentSecs,
+        borderColor: stageColors[idx],
+        backgroundColor: stageColors[idx],
+        borderWidth: 2.5,
+        pointRadius: 4,
+        tension: 0.15
+      }));
+
+      const ctx2 = document.getElementById("chart-splits").getContext("2d");
+      splitsChartInstance = new Chart(ctx2, {
+        type: "line",
+        data: { labels: splitLabels, datasets: splitDatasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { position: "bottom", labels: { font: { family: "Inter", weight: "bold" } } }
+          },
+          scales: {
+            y: {
+              title: { display: true, text: "Abschnittszeit pro 12,5 m (Sek.)", font: { weight: "bold" } }
+            }
+          }
+        }
+      });
+    }
+
+    function copyShortCode() {
+      const input = document.getElementById("res-shortcode-input");
+      input.select();
+      try {
+        document.execCommand("copy");
+        showToast("Kurz-Code in Zwischenablage kopiert!");
+      } catch (e) {
+        showToast("Bitte Textfeld manuell markieren & kopieren.");
+      }
+    }
+
+    function confirmResetStudentTest() {
+      openModal(
+        "Neuen Schüler-Test starten?",
+        "Du kehrst zur Einrichtung zurück. Das abgeschlossene Ergebnis bleibt in der Lehreransicht gespeichert.",
+        () => {
+          closeModal();
+          stopStopwatchLoop();
+          stopRestTimer();
+          document.getElementById("view-stage").classList.add("hidden");
+          document.getElementById("view-results").classList.add("hidden");
+          document.getElementById("view-setup").classList.remove("hidden");
+          document.getElementById("input-athlete").value = "";
+        }
+      );
+    }
+
+    /* =========================================================================
+       SHORT-CODE ENCODING/DECODING & LOCAL STORAGE FOR TEACHER VIEW
+       ========================================================================= */
+    function encodeRecordToShortCode(r) {
+      // Compact pipe-delimited string for fast QR scanning:
+      // LT1|Name|Dist|Stage|Pace25|Pace50|Pace100|HR|Borg|Breathing
+      const cleanName = r.athlete.replace(/\|/g, " ");
+      return `LT1|${cleanName}|${r.distance}|${r.thresholdStage}|${r.pace25}|${r.pace50}|${r.pace100}|${r.hrBpm}|${r.borg}|${r.breathing}`;
+    }
+
+    function decodeShortCodeToRecord(codeStr) {
+      const trimmed = codeStr.trim();
+      const parts = trimmed.split("|");
+      if (parts.length < 10 || parts[0] !== "LT1") {
+        return null;
+      }
+      const athlete = parts[1].trim();
+      const distance = parseInt(parts[2], 10) || 100;
+      const thresholdStage = parseInt(parts[3], 10) || 2;
+      const pace25 = parseFloat(parts[4]);
+      const pace50 = parseFloat(parts[5]);
+      const pace100 = parseFloat(parts[6]);
+      const hrBpm = parseInt(parts[7], 10);
+      const borg = parseInt(parts[8], 10);
+      const breathing = parts[9].trim() || "relaxed";
+
+      if (!athlete || isNaN(pace25) || isNaN(pace50) || isNaN(hrBpm)) {
+        return null;
+      }
+
+      return {
+        id: `${athlete.toLowerCase().replace(/\s+/g, "_")}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        athlete,
+        observer: "QR-Import",
+        distance,
+        thresholdStage,
+        pace25,
+        pace50,
+        pace100: isNaN(pace100) ? Number((pace25 * 4).toFixed(1)) : pace100,
+        hrBpm,
+        borg,
+        breathing,
+        timestamp: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
+      };
+    }
+
+    function getCourseRecords() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_RECORDS);
+        return raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveCourseRecordsList(list) {
+      try {
+        localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(list));
+      } catch (e) {}
+      updateTeacherBadgeCount();
+    }
+
+    function saveCourseRecord(newRec) {
+      const list = getCourseRecords();
+      // Replace existing record with exact same athlete name if re-tested, or append
+      const existingIdx = list.findIndex(item => item.athlete.toLowerCase() === newRec.athlete.toLowerCase());
+      if (existingIdx >= 0) {
+        list[existingIdx] = newRec;
+      } else {
+        list.push(newRec);
+      }
+      saveCourseRecordsList(list);
+    }
+
+    function updateTeacherBadgeCount() {
+      const count = getCourseRecords().length;
+      document.getElementById("teacher-count-badge").textContent = String(count);
+    }
+
+    /* =========================================================================
+       TEACHER VIEW: QR SCANNER, IMPORT, DEMO DATA, CHARTS & TABLE
+       ========================================================================= */
+    function toggleQrScanner() {
+      if (qrScannerActive) {
+        stopQrScanner();
+      } else {
+        startQrScanner();
+      }
+    }
+
+    function startQrScanner() {
+      if (typeof Html5Qrcode === "undefined") {
+        showToast("QR-Scanner-Bibliothek nicht geladen. Bitte Kurz-Code einfügen.");
+        return;
+      }
+      const box = document.getElementById("qr-scanner-box");
+      box.classList.remove("hidden");
+      qrScannerActive = true;
+      document.getElementById("btn-toggle-scanner").innerHTML = "<span>⏹ Scanner stoppen</span>";
+
+      html5QrScanner = new Html5Qrcode("qr-reader");
+      html5QrScanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 240, height: 240 } },
+        (decodedText) => {
+          const rec = decodeShortCodeToRecord(decodedText);
+          if (rec) {
+            saveCourseRecord(rec);
+            playBeepSound();
+            showToast(`✓ ${rec.athlete} (25m-Pace: ${rec.pace25.toFixed(1)}s) hinzugefügt!`);
+            renderTeacherDashboard();
+          } else {
+            showToast("Ungültiger QR-Code erkannt.");
+          }
+        },
+        () => {}
+      ).catch(() => {
+        showToast("Kamerazugriff nicht möglich – bitte Kurz-Code nutzen.");
+        stopQrScanner();
+      });
+    }
+
+    function stopQrScanner() {
+      const box = document.getElementById("qr-scanner-box");
+      box.classList.add("hidden");
+      qrScannerActive = false;
+      document.getElementById("btn-toggle-scanner").innerHTML = "<span>📷 QR-Code scannen</span>";
+
+      if (html5QrScanner) {
+        html5QrScanner.stop().then(() => {
+          html5QrScanner.clear();
+          html5QrScanner = null;
+        }).catch(() => {
+          html5QrScanner = null;
+        });
+      }
+    }
+
+    function importShortCodeFromInput() {
+      const input = document.getElementById("input-import-code");
+      const raw = input.value.trim();
+      if (!raw) {
+        showToast("Bitte zuerst einen Kurz-Code in das Feld einfügen!");
+        return;
+      }
+      const rec = decodeShortCodeToRecord(raw);
+      if (!rec) {
+        showToast("Formatfehler: Kurz-Code muss mit 'LT1|...' beginnen.");
+        return;
+      }
+      saveCourseRecord(rec);
+      input.value = "";
+      renderTeacherDashboard();
+      showToast(`✓ Ergebnis von ${rec.athlete} übernommen!`);
+    }
+
+    function loadDemoCourseData() {
+      const demoSamples = [
+        { athlete: "Hannah S. (Verein)", distance: 200, thresholdStage: 3, pace25: 17.8, pace50: 35.6, pace100: 71.2, hrBpm: 148, borg: 12, breathing: "relaxed" },
+        { athlete: "Lukas W. (Verein)", distance: 200, thresholdStage: 2, pace25: 18.4, pace50: 36.8, pace100: 73.6, hrBpm: 142, borg: 12, breathing: "relaxed" },
+        { athlete: "Maya T. (Verein)", distance: 150, thresholdStage: 2, pace25: 19.6, pace50: 39.2, pace100: 78.4, hrBpm: 145, borg: 11, breathing: "relaxed" },
+        { athlete: "Jonas K. (Bio-GK)", distance: 100, thresholdStage: 2, pace25: 23.2, pace50: 46.4, pace100: 92.8, hrBpm: 138, borg: 12, breathing: "relaxed" },
+        { athlete: "Leonie M. (Bio-GK)", distance: 100, thresholdStage: 2, pace25: 25.4, pace50: 50.8, pace100: 101.6, hrBpm: 134, borg: 12, breathing: "relaxed" },
+        { athlete: "Tim B. (Basis)", distance: 50, thresholdStage: 2, pace25: 29.5, pace50: 59.0, pace100: 118.0, hrBpm: 140, borg: 12, breathing: "relaxed" },
+        { athlete: "Sara P. (Basis)", distance: 50, thresholdStage: 1, pace25: 32.8, pace50: 65.6, pace100: 131.2, hrBpm: 136, borg: 11, breathing: "relaxed" },
+        { athlete: "Noah R. (Basis)", distance: 50, thresholdStage: 1, pace25: 35.1, pace50: 70.2, pace100: 140.4, hrBpm: 144, borg: 12, breathing: "transition" }
+      ];
+
+      const list = getCourseRecords();
+      demoSamples.forEach((d, idx) => {
+        const exists = list.some(item => item.athlete === d.athlete);
+        if (!exists) {
+          list.push({
+            id: `demo_${idx}_${Date.now()}`,
+            athlete: d.athlete,
+            observer: "Demo-Datensatz",
+            distance: d.distance,
+            thresholdStage: d.thresholdStage,
+            pace25: d.pace25,
+            pace50: d.pace50,
+            pace100: d.pace100,
+            hrBpm: d.hrBpm,
+            borg: d.borg,
+            breathing: d.breathing,
+            timestamp: "Demo"
+          });
+        }
+      });
+      saveCourseRecordsList(list);
+      renderTeacherDashboard();
+      showToast("8 realistische Q1-Kursdatensätze (Verein & Basis) geladen!");
+    }
+
+    function setTeacherChartMetric(metric) {
+      teacherChartMetric = metric;
+      const btn25 = document.getElementById("btn-chart-pace25");
+      const btn50 = document.getElementById("btn-chart-pace50");
+      if (metric === "pace25") {
+        btn25.className = "px-3.5 py-1.5 rounded-lg bg-slate-900 text-white shadow-xs transition";
+        btn50.className = "px-3.5 py-1.5 rounded-lg text-slate-600 transition";
+      } else {
+        btn50.className = "px-3.5 py-1.5 rounded-lg bg-slate-900 text-white shadow-xs transition";
+        btn25.className = "px-3.5 py-1.5 rounded-lg text-slate-600 transition";
+      }
+      renderTeacherDashboard();
+    }
+
+    function renderTeacherDashboard() {
+      const records = getCourseRecords();
+      updateTeacherBadgeCount();
+
+      const emptyState = document.getElementById("teacher-empty-state");
+      const chartWrapper = document.getElementById("teacher-chart-wrapper");
+      const tbody = document.getElementById("teacher-table-body");
+
+      if (records.length === 0) {
+        document.getElementById("kpi-count").textContent = "0";
+        document.getElementById("kpi-avg-pace25").textContent = "—";
+        document.getElementById("kpi-avg-pace50").textContent = "Ø 50m: —";
+        document.getElementById("kpi-range-pace25").textContent = "—";
+        document.getElementById("kpi-avg-hr").textContent = "—";
+        document.getElementById("kpi-common-stage").textContent = "Häufigste Schwelle: —";
+        emptyState.classList.remove("hidden");
+        chartWrapper.classList.add("hidden");
+        tbody.innerHTML = `<tr><td colspan="10" class="py-8 text-center text-slate-400">Keine Datensätze vorhanden.</td></tr>`;
+        return;
+      }
+
+      emptyState.classList.add("hidden");
+      chartWrapper.classList.remove("hidden");
+
+      // Calculate KPIs
+      const avg25 = records.reduce((acc, r) => acc + r.pace25, 0) / records.length;
+      const avg50 = records.reduce((acc, r) => acc + r.pace50, 0) / records.length;
+      const avgHr = Math.round(records.reduce((acc, r) => acc + r.hrBpm, 0) / records.length);
+      const min25 = Math.min(...records.map(r => r.pace25));
+      const max25 = Math.max(...records.map(r => r.pace25));
+
+      // Most frequent threshold stage
+      const stageCounts = {};
+      records.forEach(r => { stageCounts[r.thresholdStage] = (stageCounts[r.thresholdStage] || 0) + 1; });
+      const topStage = Object.keys(stageCounts).reduce((a, b) => stageCounts[a] > stageCounts[b] ? a : b);
+
+      document.getElementById("kpi-count").textContent = String(records.length);
+      document.getElementById("kpi-avg-pace25").textContent = `${avg25.toFixed(1)} s`;
+      document.getElementById("kpi-avg-pace50").textContent = `Ø 50m: ${formatPace50(avg50)}`;
+      document.getElementById("kpi-range-pace25").textContent = `${min25.toFixed(1)} – ${max25.toFixed(1)} s`;
+      document.getElementById("kpi-avg-hr").textContent = `${avgHr} BPM`;
+      document.getElementById("kpi-common-stage").textContent = `Häufigste Schwelle: Stufe ${topStage}`;
+
+      // Sort records for Chart (always fastest to slowest for clear visual comparison)
+      const chartSorted = [...records].sort((a, b) => a.pace25 - b.pace25);
+      renderTeacherChart(chartSorted);
+
+      // Sort records for Table according to dropdown
+      const sortMode = document.getElementById("teacher-sort-select").value;
+      const tableSorted = [...records].sort((a, b) => {
+        if (sortMode === "pace25_asc") return a.pace25 - b.pace25;
+        if (sortMode === "pace25_desc") return b.pace25 - a.pace25;
+        if (sortMode === "name_asc") return a.athlete.localeCompare(b.athlete, "de");
+        if (sortMode === "hr_desc") return b.hrBpm - a.hrBpm;
+        return 0;
+      });
+
+      // Rank map based on 25m pace
+      const rankMap = {};
+      chartSorted.forEach((r, idx) => { rankMap[r.id] = idx + 1; });
+
+      tbody.innerHTML = "";
+      tableSorted.forEach(r => {
+        const stageBadgeColors = {
+          1: "bg-sky-100 text-sky-900",
+          2: "bg-emerald-100 text-emerald-900",
+          3: "bg-amber-100 text-amber-900",
+          4: "bg-rose-100 text-rose-900"
+        };
+        const badgeCls = stageBadgeColors[r.thresholdStage] || "bg-slate-100 text-slate-900";
+
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-50 transition";
+        tr.innerHTML = `
+          <td class="py-3.5 px-3 font-black text-slate-400">#${rankMap[r.id]}</td>
+          <td class="py-3.5 px-3 font-extrabold text-slate-900">${escapeHtml(r.athlete)}</td>
+          <td class="py-3.5 px-3 tabular-nums text-slate-600">${r.distance} m</td>
+          <td class="py-3.5 px-3">
+            <span class="px-2.5 py-1 rounded-lg font-extrabold text-xs ${badgeCls}">Stufe ${r.thresholdStage}</span>
+          </td>
+          <td class="py-3.5 px-3 tabular-nums font-black text-emerald-700">${r.pace25.toFixed(1)} s</td>
+          <td class="py-3.5 px-3 tabular-nums font-bold text-cyan-800">${formatPace50(r.pace50)}</td>
+          <td class="py-3.5 px-3 tabular-nums text-slate-700">${formatPace100(r.pace100)}</td>
+          <td class="py-3.5 px-3 tabular-nums font-bold text-rose-700">${r.hrBpm} BPM</td>
+          <td class="py-3.5 px-3 text-xs text-slate-600">Borg ${r.borg} • ${BREATH_LABELS[r.breathing] || r.breathing}</td>
+          <td class="py-3.5 px-3 text-right">
+            <button type="button" onclick="deleteSingleRecord('${r.id}')" title="Eintrag löschen"
+              class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs transition">
+              ✕
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderTeacherChart(sortedRecords) {
+      if (typeof Chart === "undefined") return;
+
+      const wrapper = document.getElementById("teacher-chart-wrapper");
+      // Dynamic height so bars stay thick and legible even with 25 students
+      const dynamicHeight = Math.max(280, sortedRecords.length * 42 + 70);
+      wrapper.style.height = `${dynamicHeight}px`;
+
+      const labels = sortedRecords.map(r => r.athlete);
+      const dataValues = sortedRecords.map(r => teacherChartMetric === "pace25" ? r.pace25 : r.pace50);
+
+      const stageColorMap = {
+        1: "#0ea5e9", // sky-500
+        2: "#10b981", // emerald-500
+        3: "#f59e0b", // amber-500
+        4: "#f43f5e"  // rose-500
+      };
+      const barColors = sortedRecords.map(r => stageColorMap[r.thresholdStage] || "#06b6d4");
+
+      if (courseChartInstance) courseChartInstance.destroy();
+      const ctx = document.getElementById("chart-course-comparison").getContext("2d");
+
+      courseChartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [{
+            label: teacherChartMetric === "pace25" ? "25m-Schwellen-Pace (Sek.)" : "50m-Schwellen-Pace (Sek.)",
+            data: dataValues,
+            backgroundColor: barColors,
+            borderRadius: 8,
+            barThickness: 24
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (context) => {
+                  const r = sortedRecords[context.dataIndex];
+                  return [
+                    `25m-Pace: ${r.pace25.toFixed(1)} s | 50m-Pace: ${formatPace50(r.pace50)}`,
+                    `Schwelle: Stufe ${r.thresholdStage} | Puls: ${r.hrBpm} BPM | Borg: ${r.borg}`,
+                    `Atemmuster: ${BREATH_LABELS[r.breathing] || r.breathing}`
+                  ];
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              beginAtZero: true,
+              title: {
+                display: true,
+                text: teacherChartMetric === "pace25"
+                  ? "GA1-Schwellen-Pace pro 25m-Bahn (Sekunden – kürzer = schneller)"
+                  : "GA1-Schwellen-Pace pro 50 m (Sekunden – kürzer = schneller)",
+                font: { family: "Inter", weight: "bold" }
+              }
+            },
+            y: {
+              ticks: {
+                font: { family: "Inter", weight: "bold", size: 12 }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function deleteSingleRecord(id) {
+      const list = getCourseRecords().filter(r => r.id !== id);
+      saveCourseRecordsList(list);
+      renderTeacherDashboard();
+      showToast("Eintrag gelöscht");
+    }
+
+    function confirmClearCourseRecords() {
+      openModal(
+        "Alle Kursdaten löschen?",
+        "Möchtest du wirklich alle gespeicherten Schülerergebnisse aus der Kursübersicht entfernen?",
+        () => {
+          closeModal();
+          saveCourseRecordsList([]);
+          renderTeacherDashboard();
+          showToast("Alle Kursdaten gelöscht");
+        }
+      );
+    }
+
+    function exportCourseCsv() {
+      const records = getCourseRecords();
+      if (records.length === 0) {
+        showToast("Keine Daten zum Exportieren vorhanden!");
+        return;
+      }
+      const header = "Athlet;Stufendistanz_m;Schwellenstufe_LT1;Pace_25m_Sek;Pace_50m_Sek;Pace_100m_Sek;Schwellenpuls_BPM;Borg_Ist;Atemmuster";
+      const rows = records.map(r =>
+        `${r.athlete};${r.distance};${r.thresholdStage};${String(r.pace25).replace(".", ",")};${String(r.pace50).replace(".", ",")};${String(r.pace100).replace(".", ",")};${r.hrBpm};${r.borg};${BREATH_LABELS[r.breathing] || r.breathing}`
+      );
+      const csvContent = "\uFEFF" + [header, ...rows].join("\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Schwimm_Diagnostik_LT1_Kurs_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showToast("CSV-Datei heruntergeladen!");
+    }
+
+    /* =========================================================================
+       FORMATTING & UI HELPERS
+       ========================================================================= */
+    function formatTimeMs(ms) {
+      const totalHundredths = Math.floor(ms / 10);
+      const hundredths = totalHundredths % 100;
+      const totalSeconds = Math.floor(totalHundredths / 100);
+      const seconds = totalSeconds % 60;
+      const minutes = Math.floor(totalSeconds / 60);
+      return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(hundredths).padStart(2, "0")}`;
+    }
+
+    function formatPace50(secPer50) {
+      if (secPer50 < 60) {
+        return `${secPer50.toFixed(1)} s`;
+      }
+      const mins = Math.floor(secPer50 / 60);
+      const secs = (secPer50 % 60).toFixed(1);
+      return `${mins}:${secs.padStart(4, "0")} Min.`;
+    }
+
+    function formatPace100(secPer100) {
+      const mins = Math.floor(secPer100 / 60);
+      const secs = (secPer100 % 60).toFixed(1);
+      return `${String(mins).padStart(2, "0")}:${secs.padStart(4, "0")}`;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (m) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    function openModal(title, text, onConfirm) {
+      document.getElementById("modal-title").textContent = title;
+      document.getElementById("modal-text").textContent = text;
+      document.getElementById("modal-confirm").onclick = onConfirm;
+      const overlay = document.getElementById("modal-overlay");
+      overlay.classList.remove("hidden");
+      overlay.classList.add("flex");
+    }
+
+    function closeModal() {
+      const overlay = document.getElementById("modal-overlay");
+      overlay.classList.add("hidden");
+      overlay.classList.remove("flex");
+    }
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      const toast = document.getElementById("toast");
+      document.getElementById("toast-msg").textContent = msg;
+      toast.classList.remove("hidden");
+      toast.classList.add("flex");
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add("hidden");
+        toast.classList.remove("flex");
+      }, 3200);
+    }
+  </script>
+</body>
+</html>
